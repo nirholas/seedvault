@@ -4,7 +4,7 @@
 # Optional env vars:
 #   SEEDVAULT_INSTALL_ALL=1          Install seedvault, seedvault-seeder, and seedvault-api
 #   SEEDVAULT_BINS="seedvault ..."    Explicit space-separated binary list to install
-#   SEEDVAULT_VERSION=v0.1.0         Pin a specific release tag (default: latest)
+#   SEEDVAULT_VERSION=v0.1.1         Pin a specific release tag (default: latest)
 #   SEEDVAULT_INSTALL_DIR=~/.local/bin
 set -eu
 

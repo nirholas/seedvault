@@ -22,7 +22,7 @@ import (
 	"github.com/nirholas/seedvault/pkg/updater"
 )
 
-const version = "0.1.0"
+const version = "0.1.1"
 
 func main() {
 	api := flag.String("api", mirror.DefaultGatewayURL(), "Seedvault catalog API URL")

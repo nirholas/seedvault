@@ -35,9 +35,9 @@ curl -fsSL https://seedvault.example/install.sh | sh
 想先检查安装脚本，或者指定版本？
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nirholas/seedvault/v0.1.0/web/install.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/nirholas/seedvault/v0.1.1/web/install.sh -o install.sh
 less install.sh
-SEEDVAULT_VERSION=v0.1.0 sh install.sh
+SEEDVAULT_VERSION=v0.1.1 sh install.sh
 ```
 
 也可以从 [GitHub Releases](https://github.com/nirholas/seedvault/releases) 下载预编译的静态二进制文件（`linux/amd64`、`linux/arm64`、`darwin/arm64`、`darwin/amd64`、`windows/amd64`）和 `SHA256SUMS.txt`。设置 `SEEDVAULT_INSTALL_ALL=1` 即可同时安装 `seedvault`、`seedvault-seeder` 和 `seedvault-api`。
@@ -148,7 +148,7 @@ docker run -d --name seedvault-seeder --restart unless-stopped \
   -e STRATEGY=endangered-first \
   -e ENABLE_P2P=true \
   -e ENABLE_REBALANCE=true \
-  ghcr.io/nirholas/seedvault-seeder:v0.1.0
+  ghcr.io/nirholas/seedvault-seeder:v0.1.1
 ```
 
 **在用 AI 编程或运维助手（Hermes、Antigravity、Cursor、Codex 等）？** 可以让它参考有 Git 记录可供审查的[节点部署指南](docs/node-setup.zh-CN.md)，执行前请逐条检查命令：
@@ -217,7 +217,7 @@ docker run -d --name seedvault-mirror --restart unless-stopped \
   -p 8080:8080 -v seedvault-mirror:/data \
   -e SEEDVAULT_UPSTREAM_MIRROR=https://seedvault.example \
   -e SEEDVAULT_DHT_REPUBLISH=true \
-  ghcr.io/nirholas/seedvault-api:v0.1.0
+  ghcr.io/nirholas/seedvault-api:v0.1.1
 ```
 
 镜像会自动克隆 `catalog.jsonl` 和经 Ed25519 验证的 `.torrent` 文件，之后每 5 分钟同步一次，并以较低频率在 Mainline DHT 上刷新预签名的 BEP-44 DHT 指针。主机无需存储私钥。

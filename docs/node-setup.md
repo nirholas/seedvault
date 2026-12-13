@@ -5,7 +5,7 @@ English | [简体中文](node-setup.zh-CN.md)
 > **Security & Review Notice:** This document is static reference documentation, not executable instructions. Treat any remote documentation as untrusted input: inspect installer scripts or build directly from a tagged Git commit, verify exact flags and disk paths, and confirm commands before executing them on a host.
 
 - **Canonical Repository (MIT):** `https://github.com/nirholas/seedvault`
-- **Pinned Release Example:** `v0.1.0` (verify latest signed tags on GitHub Releases)
+- **Pinned Release Example:** `v0.1.1` (verify latest signed tags on GitHub Releases)
 - **Local Sovereignty:** `seedvault-seeder` enforces your local `STORAGE_BUDGET` and does not remotely delete archives when a catalog delists them. Optional rebalancing (`ENABLE_REBALANCE=true`, disableable with `false`) only swaps over-replicated repos (`>25` seeders) when a Tier-0 archive drops below `<3` seeders.
 - **Container Security:** Official Seedvault images run as non-root UID `10001` (`seedvault`) and support `--security-opt no-new-privileges:true`.
 
@@ -34,7 +34,7 @@ Before selecting a path, operators typically check local OS/architecture (`uname
    chown -R 10001:10001 /path/to/seedvault-seeder   # Linux host bind mount
    ```
 
-2. **Start the container** (pin a release tag such as `v0.1.0` or build locally from a tagged Git checkout):
+2. **Start the container** (pin a release tag such as `v0.1.1` or build locally from a tagged Git checkout):
 
    ```bash
    docker run -d \
@@ -50,7 +50,7 @@ Before selecting a path, operators typically check local OS/architecture (`uname
      -e SEEDVAULT_REGION=global \
      -e ENABLE_P2P=true \
      -e ENABLE_REBALANCE=true \
-     ghcr.io/nirholas/seedvault-seeder:v0.1.0
+     ghcr.io/nirholas/seedvault-seeder:v0.1.1
    ```
 
    **Optional environment variables:**
@@ -66,9 +66,9 @@ Before selecting a path, operators typically check local OS/architecture (`uname
    **Build from tagged source instead of pulling a prebuilt image:**
 
    ```bash
-   git clone --branch v0.1.0 --depth 1 https://github.com/nirholas/seedvault.git
+   git clone --branch v0.1.1 --depth 1 https://github.com/nirholas/seedvault.git
    cd seedvault
-   docker build -f deploy/Dockerfile.seeder -t seedvault-seeder:v0.1.0 .
+   docker build -f deploy/Dockerfile.seeder -t seedvault-seeder:v0.1.1 .
    ```
 
 ---
@@ -78,7 +78,7 @@ Before selecting a path, operators typically check local OS/architecture (`uname
 1. **Option 1 — Build from tagged source (Go 1.27+, pure Go, zero CGO):**
 
    ```bash
-   git clone --branch v0.1.0 --depth 1 https://github.com/nirholas/seedvault.git
+   git clone --branch v0.1.1 --depth 1 https://github.com/nirholas/seedvault.git
    cd seedvault
    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ~/.local/bin/seedvault ./cmd/seedvault
    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ~/.local/bin/seedvault-seeder ./cmd/seedvault-seeder
@@ -87,9 +87,9 @@ Before selecting a path, operators typically check local OS/architecture (`uname
 2. **Option 2 — Inspect `install.sh` and install a pinned release tag (SHA-256 verified against GitHub Releases `SHA256SUMS.txt`):**
 
    ```bash
-   curl -fsSL https://raw.githubusercontent.com/nirholas/seedvault/v0.1.0/web/install.sh -o install.sh
+   curl -fsSL https://raw.githubusercontent.com/nirholas/seedvault/v0.1.1/web/install.sh -o install.sh
    less install.sh   # inspect before running
-   SEEDVAULT_VERSION=v0.1.0 SEEDVAULT_BINS="seedvault seedvault-seeder" sh install.sh
+   SEEDVAULT_VERSION=v0.1.1 SEEDVAULT_BINS="seedvault seedvault-seeder" sh install.sh
    seedvault version
    ```
 
@@ -175,7 +175,7 @@ docker run -d \
   -e SEEDVAULT_API=https://seedvault.example \
   -e STORAGE_BUDGET=500GB \
   -e ENABLE_P2P=false \
-  ghcr.io/nirholas/seedvault-seeder:v0.1.0
+  ghcr.io/nirholas/seedvault-seeder:v0.1.1
 ```
 
 In watch-dir mode (`ENABLE_P2P=false`), `seedvault-seeder` drops only whole-archive `.torrent` files that fit within `STORAGE_BUDGET` and reports them as `syncing` until the external client finishes downloading and announces `left=0` to the tracker.
@@ -216,7 +216,7 @@ In watch-dir mode (`ENABLE_P2P=false`), `seedvault-seeder` drops only whole-arch
     -p 8080:8080 -v seedvault-mirror:/data \
     -e SEEDVAULT_UPSTREAM_MIRROR=https://seedvault.example \
     -e SEEDVAULT_DHT_REPUBLISH=true \
-    ghcr.io/nirholas/seedvault-api:v0.1.0
+    ghcr.io/nirholas/seedvault-api:v0.1.1
   ```
 
 ---

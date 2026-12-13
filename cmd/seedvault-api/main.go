@@ -193,7 +193,7 @@ func buildRouter(store *catalog.Store, webDir string, cfg apiConfig) http.Handle
 		writeJSON(w, http.StatusOK, map[string]any{
 			"status":               "ok",
 			"service":              "seedvault-api",
-			"version":              "0.1.0",
+			"version":              "0.1.1",
 			"publish_auth_enabled": cfg.readOnly || len(cfg.trustedWitnesses) > 0 || cfg.publishToken != "",
 			"read_only":            cfg.readOnly,
 			"time":                 time.Now().UTC(),

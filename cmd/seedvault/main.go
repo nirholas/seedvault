@@ -37,7 +37,7 @@ import (
 	"github.com/nirholas/seedvault/pkg/worker"
 )
 
-const version = "0.1.0"
+const version = "0.1.1"
 
 func main() {
 	if len(os.Args) < 2 {

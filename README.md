@@ -33,9 +33,9 @@ curl -fsSL https://seedvault.example/install.sh | sh
 Prefer inspecting or pinning a specific version?
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nirholas/seedvault/v0.1.0/web/install.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/nirholas/seedvault/v0.1.1/web/install.sh -o install.sh
 less install.sh
-SEEDVAULT_VERSION=v0.1.0 sh install.sh
+SEEDVAULT_VERSION=v0.1.1 sh install.sh
 ```
 
 Or download pre-built static binaries (`linux/amd64`, `linux/arm64`, `darwin/arm64`, `darwin/amd64`, `windows/amd64`) with `SHA256SUMS.txt` from [GitHub Releases](https://github.com/nirholas/seedvault/releases). Pass `SEEDVAULT_INSTALL_ALL=1` to install `seedvault`, `seedvault-seeder`, and `seedvault-api` together.
@@ -146,7 +146,7 @@ docker run -d --name seedvault-seeder --restart unless-stopped \
   -e STRATEGY=endangered-first \
   -e ENABLE_P2P=true \
   -e ENABLE_REBALANCE=true \
-  ghcr.io/nirholas/seedvault-seeder:v0.1.0
+  ghcr.io/nirholas/seedvault-seeder:v0.1.1
 ```
 
 **Using an AI coding/ops agent (Hermes, Antigravity, Cursor, Codex, etc.)?** Point it at the Git-auditable [docs/node-setup.md](docs/node-setup.md) reference doc and review exact commands before running anything:
@@ -215,7 +215,7 @@ docker run -d --name seedvault-mirror --restart unless-stopped \
   -p 8080:8080 -v seedvault-mirror:/data \
   -e SEEDVAULT_UPSTREAM_MIRROR=https://seedvault.example \
   -e SEEDVAULT_DHT_REPUBLISH=true \
-  ghcr.io/nirholas/seedvault-api:v0.1.0
+  ghcr.io/nirholas/seedvault-api:v0.1.1
 ```
 
 Automatically clones and continuously syncs both `catalog.jsonl` and Ed25519-verified `.torrent` blobs every 5 minutes, and gently refreshes pre-signed BEP-44 DHT pointers across Mainline DHT with zero private keys on the host.
@@ -295,6 +295,7 @@ Run `seedvault <command> -h` for full flag documentation.
 | `seedvault keygen` | Generate an Ed25519 witness keypair |
 | `seedvault dht-backfill` | Operator utility to batch-sign and upload pre-signed BEP-44 DHT envelopes from a local witness key |
 | `seedvault update` | Check for updates and atomically self-upgrade via SHA-256 verified GitHub Releases |
+| `seedvault mcp` | Run a Model Context Protocol server over stdio so AI agents can search, resolve, find, verify and pack |
 
 ---
 
@@ -316,6 +317,35 @@ All read endpoints are public, unauthenticated, and replicated across all offici
 | `GET /api/v1/witnesses` | Active verified Ed25519 witnesses & attestation counts |
 | `GET / POST /api/v1/archive/jobs` | View or enqueue public Hugging Face repos for zero-disk witness indexing (with typosquatting guard) |
 | `POST /api/v1/dht/records` | Authenticated operator endpoint for uploading pre-signed BEP-44 DHT envelopes (single or batch) |
+
+---
+
+## MCP Server for AI Agents
+
+`seedvault mcp` is a built-in [Model Context Protocol](https://modelcontextprotocol.io) server. It lets Claude, Cursor, Codex, Gemini CLI, VS Code Copilot and any other MCP client search the archive, resolve repos to verified magnets (serverless over the DHT if needed), identify weight files by SHA-256, verify downloads, and pack directories. It never downloads archives itself; it hands the user the `seedvault pull` command instead.
+
+```bash
+# With seedvault installed
+claude mcp add seedvault -- seedvault mcp
+
+# Or without installing anything: the npm launcher fetches the SHA-256 verified release binary
+claude mcp add seedvault -- npx -y @nirholas/seedvault-mcp
+```
+
+```json
+{ "mcpServers": { "seedvault": { "command": "npx", "args": ["-y", "@nirholas/seedvault-mcp"] } } }
+```
+
+| Tool | Purpose |
+| :--- | :--- |
+| `seedvault_search` | Search verified archived models and datasets (online or from the offline snapshot) |
+| `seedvault_resolve` | Repo → verified infohash, magnet and manifest pointer; `dht: true` needs no servers |
+| `seedvault_find` | Identify a local weight file or SHA-256 |
+| `seedvault_verify` | Verify a `.torrent`, its signed manifest and a directory's SHA-256s |
+| `seedvault_pack` | Deterministically pack a directory into the canonical torrent and manifest |
+| `seedvault_seed_status` / `seedvault_version` | Local seeder status and CLI version |
+
+The repo is also an agent plugin. Claude Code: `/plugin marketplace add nirholas/seedvault`, then `/plugin install seedvault@seedvault`. It works the same way in Cursor and Codex (`.cursor-plugin/`, `.agents/plugins/`) and as a Gemini CLI extension: `gemini extensions install https://github.com/nirholas/seedvault`. Each one bundles the MCP server and the `seedvault` skill. Agents working on this codebase should read [AGENTS.md](AGENTS.md).
 
 ---
 
@@ -347,6 +377,8 @@ seedvault/
 │   ├── seedvault-api/      # Catalog API, BEP-19 WebSeed redirector, mirror sync, keyless DHT republisher & Web UI
 │   └── seedvault-seeder/   # Standalone community seeder daemon
 ├── web/                   # Zero-build-dependency frontend (static-mirror, IPFS & Tor friendly)
+├── plugins/seedvault/     # Agent plugin (Claude Code, Cursor, Codex) + the seedvault skill
+├── npm/                   # @nirholas/seedvault-mcp: npx launcher for the verified `seedvault mcp` binary
 └── deploy/                # Non-root multi-arch Dockerfiles & Caddy reverse-proxy config
 ```
 
@@ -366,6 +398,6 @@ make build
 
 ## Contributing & License
 
-Open-source AI is a shared public good. Contributions are welcome—run a seeder node, cross-seed weights already on disk, mirror the catalog snapshot, witness model hashes, or open a pull request on [GitHub](https://github.com/nirholas/seedvault).
+Open-source AI is a shared public good. Contributions are welcome—run a seeder node, cross-seed weights already on disk, mirror the catalog snapshot, witness model hashes, or open a pull request on [GitHub](https://github.com/nirholas/seedvault). See [CONTRIBUTING.md](CONTRIBUTING.md); report vulnerabilities privately per [SECURITY.md](SECURITY.md).
 
 Released under the [Apache License 2.0](LICENSE). Portions derived from OpenFace remain under the MIT License; see [NOTICE](NOTICE).
