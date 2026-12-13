@@ -1,0 +1,12 @@
+{
+  "name": "seedvault",
+  "version": "0.1.1",
+  "description": "Seedvault: the censorship-resistant BitTorrent v2 archive for open-weight AI models and datasets. Search, resolve (including serverless DHT), identify weight files by SHA-256, verify and pack. No API key.",
+  "contextFileName": "plugins/seedvault/skills/seedvault/SKILL.md",
+  "mcpServers": {
+    "seedvault": {
+      "command": "npx",
+      "args": ["-y", "@nirholas/seedvault-mcp"]
+    }
+  }
+}

@@ -1,0 +1,30 @@
+name: Archive request
+description: Ask for a model or dataset to be archived
+labels: [archive-request]
+body:
+  - type: input
+    id: repo
+    attributes:
+      label: Repository
+      placeholder: org/name
+    validations:
+      required: true
+  - type: dropdown
+    id: type
+    attributes:
+      label: Type
+      options: [model, dataset]
+    validations:
+      required: true
+  - type: input
+    id: license
+    attributes:
+      label: License
+      description: The upstream license. Only openly licensed, redistributable repos can be archived.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it matters
+      description: Is it at risk of removal, gated, very popular, or the only copy of something?

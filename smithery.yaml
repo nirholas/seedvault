@@ -1,0 +1,17 @@
+# Smithery config for the Seedvault MCP server
+# https://smithery.ai/docs/config#smitheryyaml
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    properties:
+      seedvaultApi:
+        type: string
+        description: Seedvault catalog API base URL used by search, find and resolve. resolve with dht=true needs none.
+      trustedWitnesses:
+        type: string
+        description: Extra comma-separated Ed25519 witness public keys (hex) to trust besides the pinned key.
+    required: []
+  commandFunction: |
+    (config) => ({ command: "npx", args: ["-y", "@nirholas/seedvault-mcp"], env: { ...(config.seedvaultApi ? { SEEDVAULT_API: config.seedvaultApi } : {}), ...(config.trustedWitnesses ? { SEEDVAULT_TRUSTED_WITNESSES: config.trustedWitnesses } : {}) } })
+  exampleConfig: {}

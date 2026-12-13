@@ -1,0 +1,12 @@
+{
+  "name": "seedvault",
+  "interface": { "displayName": "Seedvault" },
+  "plugins": [
+    {
+      "name": "seedvault",
+      "source": { "source": "local", "path": "./plugins/seedvault" },
+      "policy": { "installation": "AVAILABLE" },
+      "category": "Data"
+    }
+  ]
+}

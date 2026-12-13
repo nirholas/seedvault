@@ -1,0 +1,11 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "seedvault",
+  "version": "0.1.1",
+  "description": "Search, resolve and verify archived open-weight AI models and datasets in Seedvault, the censorship-resistant BitTorrent v2 archive: witness-verified infohashes and magnets, serverless DHT resolve, reverse lookup of weight files by SHA-256, and deterministic packing.",
+  "author": { "name": "nirholas", "url": "https://github.com/nirholas" },
+  "homepage": "https://github.com/nirholas/seedvault",
+  "repository": "https://github.com/nirholas/seedvault",
+  "license": "Apache-2.0",
+  "keywords": ["seedvault","ai-models","datasets","archive","bittorrent","p2p","dht","tor","huggingface","censorship-resistant","mcp","ai-agents"]
+}

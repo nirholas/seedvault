@@ -1,0 +1,1 @@
+Read [AGENTS.md](../AGENTS.md) at the repository root before changing anything. It has the code map, the commands and the rules for this repository: never change canonical packing output (it decides every infohash), never weaken witness verification, never commit keys, and keep `seedvault.example` as the placeholder domain.

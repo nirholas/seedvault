@@ -1,0 +1,35 @@
+# Seedvault
+
+> Seedvault is a permanent, censorship-resistant archive for open-weight AI models and datasets. Each upstream repo@revision is packed deterministically into one hybrid BitTorrent v1+v2 torrent with HTTP WebSeeds. A pinned Ed25519 witness key attests every manifest, and signed BEP-44 Mainline DHT pointers make each archive resolvable and downloadable even if every server, domain and hub is gone. Written in Go, licensed Apache-2.0.
+
+When to use it: a model or dataset was deleted, gated or taken down upstream; you need to prove a set of weights is the genuine published files; you want to identify an unknown .safetensors or .gguf file; you want a magnet or torrent for a model; or you want to seed or mirror AI models.
+
+Agents should use the MCP server (`seedvault mcp`, or `npx -y @nirholas/seedvault-mcp`) instead of scraping. It never downloads archives itself; give users the `seedvault pull` command for that.
+
+## Docs
+
+- [README](https://github.com/nirholas/seedvault/blob/main/README.md): features, install, quickstart, CLI reference, HTTP API
+- [Canonical packing spec](https://github.com/nirholas/seedvault/blob/main/spec/CANONICAL_PACKING.md): how a repo becomes a deterministic infohash
+- [Manifest v1 schema](https://github.com/nirholas/seedvault/blob/main/spec/manifest.v1.schema.json)
+- [Node setup](https://github.com/nirholas/seedvault/blob/main/docs/node-setup.md): run a seeder, mirror or full stack
+- [Changelog](https://github.com/nirholas/seedvault/blob/main/CHANGELOG.md)
+
+## Agents
+
+- [AGENTS.md](https://github.com/nirholas/seedvault/blob/main/AGENTS.md): code map, commands and rules for coding agents
+- [Skill](https://github.com/nirholas/seedvault/blob/main/plugins/seedvault/skills/seedvault/SKILL.md): how an assistant should help users find and verify models
+- [MCP launcher on npm](https://www.npmjs.com/package/@nirholas/seedvault-mcp): tools seedvault_search, seedvault_resolve, seedvault_find, seedvault_verify, seedvault_pack, seedvault_seed_status, seedvault_version
+- [Plugin marketplace](https://github.com/nirholas/seedvault/blob/main/.claude-plugin/marketplace.json): Claude Code `/plugin marketplace add nirholas/seedvault`; also Cursor, Codex and Gemini CLI
+
+## Install
+
+- [Releases](https://github.com/nirholas/seedvault/releases): static binaries for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64 with SHA256SUMS.txt
+- [install.sh](https://github.com/nirholas/seedvault/blob/main/web/install.sh): SHA-256 verified one-line installer
+- `go install github.com/nirholas/seedvault/cmd/seedvault@latest`
+
+## Optional
+
+- [Security policy](https://github.com/nirholas/seedvault/blob/main/SECURITY.md)
+- [Contributing](https://github.com/nirholas/seedvault/blob/main/CONTRIBUTING.md)
+- [Takedown and license policy](https://github.com/nirholas/seedvault/blob/main/web/takedown.html)
+- [简体中文 README](https://github.com/nirholas/seedvault/blob/main/README.zh-CN.md)

@@ -1,0 +1,36 @@
+name: Bug report
+description: Something in seedvault, seedvault-seeder, seedvault-api or the MCP server doesn't work
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `seedvault version`
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options: [seedvault CLI, seedvault-seeder, seedvault-api, MCP server / agent plugin, web catalog, install.sh / update, other]
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: OS and architecture
+      placeholder: linux/amd64, macOS arm64, Windows x64 ...
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The command you ran, what you expected and what you got. Paste the full output.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: repo
+    attributes:
+      label: Repository involved
+      description: The model or dataset (org/name, type, revision, subset), if any.

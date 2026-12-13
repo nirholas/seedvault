@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security issue (verification bypass, path traversal, RCE)
+    url: https://github.com/nirholas/seedvault/security/advisories/new
+    about: Report privately, not in a public issue.
+  - name: Takedown or license request for an indexed model
+    url: https://github.com/nirholas/seedvault/blob/main/web/takedown.html
+    about: See the takedown and license policy.

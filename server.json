@@ -1,0 +1,27 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.nirholas/seedvault",
+  "title": "Seedvault",
+  "description": "Censorship-resistant archive for open AI models: search, DHT resolve, verify, pack.",
+  "websiteUrl": "https://github.com/nirholas/seedvault",
+  "repository": {
+    "url": "https://github.com/nirholas/seedvault",
+    "source": "github",
+    "subfolder": "npm"
+  },
+  "version": "0.1.1",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@nirholas/seedvault-mcp",
+      "version": "0.1.1",
+      "runtimeHint": "npx",
+      "transport": { "type": "stdio" },
+      "environmentVariables": [
+        { "name": "SEEDVAULT_API", "description": "Seedvault catalog API base URL used by search, find and resolve (resolve with dht=true needs none).", "format": "string", "isRequired": false },
+        { "name": "SEEDVAULT_TRUSTED_WITNESSES", "description": "Extra comma-separated Ed25519 witness public keys (hex) to trust besides the pinned key.", "format": "string", "isRequired": false },
+        { "name": "SEEDVAULT_BIN", "description": "Path to an existing seedvault binary; skips the release download.", "format": "string", "isRequired": false }
+      ]
+    }
+  ]
+}

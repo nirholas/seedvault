@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+title: "Seedvault"
+message: "If you use this software, please cite it as below."
+type: software
+authors:
+  - name: "nirholas"
+    website: "https://github.com/nirholas"
+repository-code: "https://github.com/nirholas/seedvault"
+abstract: "A permanent, censorship-resistant archive for open-weight AI models and datasets. Repositories are packed deterministically into hybrid BitTorrent v1+v2 torrents with HTTP WebSeeds, attested by a pinned Ed25519 witness key, and pointed to from the Mainline DHT, so they stay downloadable and verifiable without any central server."
+keywords:
+  - AI models
+  - datasets
+  - digital preservation
+  - BitTorrent v2
+  - DHT
+  - Tor
+  - Hugging Face
+  - censorship resistance
+version: 0.1.1
+date-released: "2026-12-13"
+license: Apache-2.0

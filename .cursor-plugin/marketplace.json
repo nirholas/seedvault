@@ -1,0 +1,8 @@
+{
+  "name": "seedvault",
+  "owner": { "name": "nirholas" },
+  "metadata": { "description": "Plugin for Seedvault, the permanent, censorship-resistant archive for open-weight AI models and datasets." },
+  "plugins": [
+    { "name": "seedvault", "source": "plugins/seedvault", "description": "Search, resolve and verify archived open-weight AI models and datasets in Seedvault, the censorship-resistant BitTorrent v2 archive: witness-verified infohashes and magnets, serverless DHT resolve, reverse lookup of weight files by SHA-256, and deterministic packing." }
+  ]
+}
