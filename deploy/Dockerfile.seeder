@@ -9,7 +9,7 @@ COPY cmd/seedvault-seeder ./cmd/seedvault-seeder
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/seedvault ./cmd/seedvault && \
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/seedvault-seeder ./cmd/seedvault-seeder
 
-FROM alpine:3.20
+FROM alpine:3.25
 RUN apk add --no-cache ca-certificates aria2 && \
     adduser -D -H -u 10001 seedvault
 WORKDIR /data
