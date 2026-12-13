@@ -1,0 +1,29 @@
+FROM golang:alpine AS builder
+ENV GOTOOLCHAIN=auto
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY pkg ./pkg
+COPY cmd/seedvault ./cmd/seedvault
+COPY cmd/seedvault-seeder ./cmd/seedvault-seeder
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/seedvault ./cmd/seedvault && \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/seedvault-seeder ./cmd/seedvault-seeder
+
+FROM alpine:3.20
+RUN apk add --no-cache ca-certificates aria2 && \
+    adduser -D -H -u 10001 seedvault
+WORKDIR /data
+COPY --from=builder /out/seedvault /usr/local/bin/seedvault
+COPY --from=builder /out/seedvault-seeder /usr/local/bin/seedvault-seeder
+RUN mkdir -p /data/watch && chown -R seedvault:seedvault /data
+USER seedvault
+ENV SEEDVAULT_API=https://seedvault.example \
+    SEEDVAULT_DATA_DIR=/data \
+    TORRENT_WATCH_DIR=/data/watch \
+    STORAGE_BUDGET=500GB \
+    STRATEGY=endangered-first \
+    ENABLE_P2P=true \
+    TORRENT_PORT=6881
+EXPOSE 6881/tcp 6881/udp
+VOLUME ["/data"]
+ENTRYPOINT ["/usr/local/bin/seedvault-seeder"]

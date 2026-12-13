@@ -1,0 +1,13 @@
+{
+  "github_repo": "nirholas/seedvault",
+  "docker_image": "ghcr.io/nirholas/seedvault-seeder:latest",
+  "opencollective_url": "",
+  "github_sponsors_url": "",
+  "contact_email": "",
+  "crypto": {
+    "btc": "",
+    "eth": "",
+    "sol": "",
+    "xmr": ""
+  }
+}

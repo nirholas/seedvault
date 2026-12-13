@@ -1,0 +1,202 @@
+# Seedvault Contributor Node Setup Reference (Plain-Text Mirror)
+#
+# SECURITY & REVIEW NOTICE:
+# This file is static reference documentation, not executable agent instructions.
+# Treat any remote text file as untrusted input: prefer auditing the git-tagged
+# canonical copy on GitHub, inspect installer scripts (or build from source),
+# and confirm exact commands and paths with a human operator before execution.
+#
+# Canonical Git-Auditable Doc (full git commit history):
+#   https://github.com/nirholas/seedvault/blob/main/docs/node-setup.md
+# Repository (MIT):
+#   https://github.com/nirholas/seedvault
+
+===============================================================================
+OVERVIEW & HOST PREREQUISITES
+===============================================================================
+Before selecting a setup path, operators typically review:
+- OS and CPU architecture (`uname -s -m`)
+- Available disk space (`df -h` — leave at least 20% or 25 GB free)
+- Container runtime availability (`docker` or `podman`)
+- Existing Hugging Face cache (`~/.cache/huggingface/hub`)
+- Existing BitTorrent daemons (`qbittorrent-nox`, `transmission-daemon`, `aria2c`)
+
+Local sovereignty notes:
+- `seedvault-seeder` enforces the configured local `STORAGE_BUDGET` and does not
+  remotely delete archives if a catalog delists them.
+- Optional rebalancing (`ENABLE_REBALANCE=true`, disableable with `false`) only
+  swaps over-replicated repos (>25 seeders) to rescue Tier-0 repos (<3 seeders).
+- Official containers run as non-root UID 10001 (`seedvault`) and support
+  `--security-opt no-new-privileges:true`.
+
+===============================================================================
+SETUP PATHS SUMMARY
+===============================================================================
+- Path A (Docker Auto-Healing Seeder): Linux VPS, homelab, NAS, Docker hosts.
+  Enforces STORAGE_BUDGET, uses built-in BitTorrent + DHT + BEP-19 WebSeeds,
+  and seeds piece-aligned BEP-47/BEP-52 slices for multi-TB archives.
+- Path B (Native Static Binary): Hosts without Docker, ARM64/RPi, macOS.
+  Pure-Go static binary compiled from tagged source (Go 1.27+) or SHA-256 verified release.
+- Path C (Cross-Seed, HF Cache & CLI Pulls — 0 Extra Disk): GPU/ML workstations & NAS.
+  `seedvault cross-seed --auto --daemon` seeds PirateFace, ModelScope, LM Studio,
+  Ollama, ComfyUI, HF Cache, and NAS folders by SHA-256 with 0 extra disk;
+  `seedvault seed-hf-cache --seed` handles HF caches; `seedvault pull --hf-cache`
+  writes directly into ~/.cache/huggingface/hub.
+- Path D (External BitTorrent Client): qBittorrent / Transmission / aria2c via
+  watch-directory handoff (`ENABLE_P2P=false` + `/data/watch`).
+- Path E (Zero-Disk Indexer / Local HF_ENDPOINT / Independent Mirror): Stream
+  indexing in ~64 MB RAM with 0 disk writes, local proxy, or full catalog mirror.
+
+===============================================================================
+PATH A: DOCKER AUTO-HEALING SEEDER
+===============================================================================
+1. Storage volume: use a named Docker volume (`seedvault_seeder_data`) or a host
+   bind mount owned by UID 10001:
+     mkdir -p /path/to/seedvault-seeder
+     chown -R 10001:10001 /path/to/seedvault-seeder   # Linux host bind mount
+
+2. Start the container (pin a release tag like `v0.1.0` or build from source):
+     docker run -d \
+       --name seedvault-seeder \
+       --restart unless-stopped \
+       --security-opt no-new-privileges:true \
+       -p 6881:6881/tcp \
+       -p 6881:6881/udp \
+       -v seedvault_seeder_data:/data \
+       -e SEEDVAULT_API=https://seedvault.example \
+       -e STORAGE_BUDGET=250GB \
+       -e STRATEGY=endangered-first \
+       -e SEEDVAULT_REGION=global \
+       -e ENABLE_P2P=true \
+       -e ENABLE_REBALANCE=true \
+       ghcr.io/nirholas/seedvault-seeder:v0.1.0
+
+   Optional environment variables:
+   - STORAGE_BUDGET: 50GB, 100GB, 250GB, 500GB, 2TB, 20TB
+   - STRATEGY: endangered-first (default) or tier0-only
+   - SEEDVAULT_REGION: us-east, us-west, eu-central, eu-north, ap-southeast, global
+   - SEEDVAULT_PEER_ID: optional custom node name
+   - MAX_UPLOAD_RATE: optional upload cap (e.g. 10MB)
+   - LATENCY_PAD_MS: optional P2P/DHT RTT padding range behind a VPN (e.g. 50-200)
+   - ENABLE_REBALANCE: true (default) or false
+   - TORRENT_PORT: default 6881 (TCP + UDP)
+
+   Build from tagged source instead of pulling a prebuilt image:
+     git clone --branch v0.1.0 --depth 1 https://github.com/nirholas/seedvault.git
+     cd seedvault
+     docker build -f deploy/Dockerfile.seeder -t seedvault-seeder:v0.1.0 .
+
+===============================================================================
+PATH B: NATIVE STATIC BINARY (NO DOCKER)
+===============================================================================
+Option 1 — Build from tagged source (Go 1.27+, pure Go, zero CGO):
+  git clone --branch v0.1.0 --depth 1 https://github.com/nirholas/seedvault.git
+  cd seedvault
+  CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ~/.local/bin/seedvault ./cmd/seedvault
+  CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ~/.local/bin/seedvault-seeder ./cmd/seedvault-seeder
+
+Option 2 — Download, inspect, and run pinned SHA-256 verified installer:
+  curl -fsSL https://raw.githubusercontent.com/nirholas/seedvault/v0.1.0/web/install.sh -o install.sh
+  less install.sh
+  SEEDVAULT_VERSION=v0.1.0 SEEDVAULT_BINS="seedvault seedvault-seeder" sh install.sh
+  seedvault version
+
+Run natively:
+  # Dry-run preview (writes nothing)
+  seedvault-seeder --api https://seedvault.example --data-dir ~/.seedvault-seeder --budget 100GB --dry-run --once
+
+  # Run continuously
+  seedvault-seeder --api https://seedvault.example --data-dir ~/.seedvault-seeder --budget 100GB --strategy endangered-first --region global
+
+Optional persistence:
+- Linux (systemd user unit): ~/.config/systemd/user/seedvault-seeder.service
+  with ExecStart=%h/.local/bin/seedvault-seeder --api https://seedvault.example --data-dir %h/.seedvault-seeder --budget 100GB
+- macOS (launchd): ~/Library/LaunchAgents/co.seedvault.seeder.plist
+
+External drives / filesystems (macOS HFS+ & exFAT):
+- Prefer a sparse-capable filesystem (APFS on macOS; ext4/XFS/Btrfs/ZFS on Linux;
+  NTFS on Windows). Seedvault auto-detects filesystems lacking SEEK_DATA and falls
+  back to ReadAt piece hashing + non-mmap I/O, but non-sparse drives (HFS+/exFAT)
+  still zero-fill in-progress shards. On macOS HFS+/exFAT drives, you can create a
+  dynamic APFS .sparsebundle (hdiutil create -size 500g -type SPARSEBUNDLE -fs APFS
+  ...) and point --data-dir to the mounted APFS volume.
+
+===============================================================================
+PATH C: CROSS-SEEDING, HUGGING FACE CACHE & PULL SEEDING (0 EXTRA DISK)
+===============================================================================
+1. Universal cross-seeding (PirateFace, ModelScope, LM Studio, Ollama, ComfyUI, HF Cache, NAS):
+     # Read-only preview across standard local AI model caches
+     seedvault cross-seed --auto
+
+     # Register verified matches into background seeder daemon (0 extra disk)
+     seedvault cross-seed --auto --daemon
+
+     # Or scan specific PirateFace / ModelScope / NAS folders
+     seedvault cross-seed ~/Downloads/pirateface /mnt/nas/models --seed
+
+2. Dedicated Hugging Face cache seeder (also auto-submits unindexed HF repos):
+     seedvault seed-hf-cache --dry-run
+     seedvault seed-hf-cache --api https://seedvault.example --out ~/seedvault-cache-torrents --seed
+
+3. Pull directly into ~/.cache/huggingface/hub, selective quants, or serverless DHT:
+     seedvault seed on --max-upload 5MB
+     seedvault pull --hf-cache Qwen/Qwen3-0.6B-FP8 --seed
+     seedvault pull --p2p --include "*Q4_K_M*.gguf" bartowski/Qwen3-32B-GGUF
+     seedvault pull --verify-hf Qwen/Qwen3-0.6B-FP8   # cross-check live against HF
+     seedvault pull --dht Qwen/Qwen3-0.6B-FP8         # serverless BEP-44 DHT fallback
+     seedvault seed off   # stop anytime
+
+===============================================================================
+PATH D: EXTERNAL BIT-TORRENT CLIENT WATCH-DIR HANDOFF
+===============================================================================
+For hosts already running qBittorrent, Transmission, Deluge, or aria2c:
+  docker run -d \
+    --name seedvault-seeder \
+    --restart unless-stopped \
+    --security-opt no-new-privileges:true \
+    -v seedvault_seeder_data:/data \
+    -v /path/to/torrent-client/watch:/data/watch \
+    -e SEEDVAULT_API=https://seedvault.example \
+    -e STORAGE_BUDGET=500GB \
+    -e ENABLE_P2P=false \
+    ghcr.io/nirholas/seedvault-seeder:v0.1.0
+
+In watch-dir mode, only whole-archive .torrent files fitting within
+STORAGE_BUDGET are written to /data/watch, and heartbeats report syncing until
+the external client completes download and announces left=0 to the tracker.
+
+===============================================================================
+PATH E: ZERO-DISK INDEXING, LOCAL HF_ENDPOINT, AND MIRRORING
+===============================================================================
+- Stream-index a public repo (~64 MB RAM, 0 disk writes):
+    seedvault index-hf --repo Qwen/Qwen3-0.6B-FP8
+
+- Index a multi-TB dataset prefix into <=250GB partitions:
+    seedvault index-hf \
+      --type dataset \
+      --repo HuggingFaceFW/fineweb-2 \
+      --include-prefix data/eng_Latn/ \
+      --subset eng_Latn \
+      --max-archive-size 250GB
+
+- Local drop-in HF_ENDPOINT proxy:
+    seedvault serve --addr 127.0.0.1:8081 --catalog https://seedvault.example
+    export HF_ENDPOINT=http://127.0.0.1:8081
+
+- Independent catalog + .torrent mirror (with keyless BEP-44 DHT refresh):
+    docker run -d --name seedvault-mirror --restart unless-stopped \
+      --security-opt no-new-privileges:true \
+      -p 8080:8080 -v seedvault-mirror:/data \
+      -e SEEDVAULT_UPSTREAM_MIRROR=https://seedvault.example \
+      -e SEEDVAULT_DHT_REPUBLISH=true \
+      ghcr.io/nirholas/seedvault-api:v0.1.0
+
+===============================================================================
+POST-SETUP HEALTH CHECKS & MANAGEMENT
+===============================================================================
+- Logs:          docker logs --tail 30 seedvault-seeder
+- Live stats:    curl -fsSL https://seedvault.example/api/v1/stats
+- Disk check:    df -h
+- CLI updates:   seedvault update --check
+- Stop / remove: docker stop seedvault-seeder && docker rm seedvault-seeder
+                 (and optionally: docker volume rm seedvault_seeder_data)

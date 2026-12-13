@@ -1,0 +1,121 @@
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  seedvault-api:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.api
+    container_name: seedvault-api
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - seedvault-catalog:/data
+    environment:
+      - SEEDVAULT_ADDR=:8080
+      - SEEDVAULT_DATA_DIR=/data
+      - SEEDVAULT_SCRAPE_TRACKERS=true
+      - SEEDVAULT_TRUST_PROXY=true
+      - SEEDVAULT_TRUST_CLOUDFLARE=${SEEDVAULT_TRUST_CLOUDFLARE:-false}
+      - SEEDVAULT_TRUSTED_WITNESSES=${SEEDVAULT_TRUSTED_WITNESSES:-}
+      - SEEDVAULT_PUBLISH_TOKEN=${SEEDVAULT_PUBLISH_TOKEN:-}
+      - SEEDVAULT_ADMIN_TOKEN=${SEEDVAULT_ADMIN_TOKEN:-}
+      - SEEDVAULT_DHT_REPUBLISH=${SEEDVAULT_DHT_REPUBLISH:-false}
+
+  seedvault-seeder:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.seeder
+    container_name: seedvault-seeder
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    depends_on:
+      - seedvault-api
+    ports:
+      - "6881:6881/tcp"
+      - "6881:6881/udp"
+    volumes:
+      - seedvault-seeder-data:/data
+      - seedvault-watch:/data/watch
+    environment:
+      - SEEDVAULT_API=http://seedvault-api:8080
+      - SEEDVAULT_PEER_ID=${SEEDVAULT_PEER_ID:-seedvault-genesis-seeder}
+      - STORAGE_BUDGET=${STORAGE_BUDGET:-500GB}
+      - STRATEGY=${STRATEGY:-endangered-first}
+      - ENABLE_P2P=true
+      - ENABLE_REBALANCE=${ENABLE_REBALANCE:-true}
+      - SEEDVAULT_REGION=${SEEDVAULT_REGION:-global}
+
+  # Zero-disk distributed indexer worker (enable with: docker compose --profile worker up -d)
+  seedvault-worker:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.seeder
+    profiles: ["worker"]
+    container_name: seedvault-worker
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    depends_on:
+      - seedvault-api
+    volumes:
+      - ./worker-keys:/worker-keys:ro
+    environment:
+      - SEEDVAULT_PUBLISH_TOKEN=${SEEDVAULT_PUBLISH_TOKEN:-}
+      - SEEDVAULT_SIGN_KEY=${SEEDVAULT_WORKER_SIGN_KEY:-}
+      - SEEDVAULT_WITNESS_ID=${SEEDVAULT_WORKER_WITNESS_ID:-seedvault-worker-1}
+      - HF_TOKEN=${HF_TOKEN:-}
+    entrypoint:
+      - "/usr/local/bin/seedvault"
+      - "worker"
+      - "--api"
+      - "http://seedvault-api:8080"
+      - "--webseed-gateway"
+      - "https://seedvault.example"
+      - "--max-repo-size"
+      - "250GB"
+      - "--worker-id"
+      - "primary-worker"
+
+  # Production automatic Let's Encrypt HTTPS for seedvault.example (docker compose --profile prod up -d)
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["prod"]
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - seedvault-api
+
+volumes:
+  seedvault-catalog:
+  seedvault-seeder-data:
+  seedvault-watch:
+  caddy-data:
+  caddy-config:

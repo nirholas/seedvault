@@ -1,0 +1,21 @@
+# Automatic Let's Encrypt HTTPS reverse proxy (replace with your own domain if self-hosting a mirror)
+www.seedvault.example {
+    redir https://seedvault.example{uri} permanent
+}
+
+seedvault.example {
+    encode zstd gzip
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "no-referrer"
+        Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+        -Server
+    }
+
+    reverse_proxy seedvault-api:8080 {
+        header_up X-Real-IP {remote_host}
+    }
+}
