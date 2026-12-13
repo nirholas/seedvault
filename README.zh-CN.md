@@ -8,7 +8,7 @@
 
 在线目录与网关：**[https://seedvault.example](https://seedvault.example)** · 完整更新记录：**[CHANGELOG.md](CHANGELOG.md)** · 节点运维：**[节点部署指南](docs/node-setup.zh-CN.md)** · 协议规范：**[spec/CANONICAL_PACKING.md](spec/CANONICAL_PACKING.md)**
 
-Seedvault 采用 MIT 许可证，包含归档协议、命令行工具（CLI）、具备自愈能力的 BitTorrent v2 做种网络，以及可直接接入的 `HF_ENDPOINT` 代理。即使中心化平台离线、移除仓库或被要求下架内容，用户也能长期验证和下载开放权重模型与数据集。
+Seedvault 采用 Apache-2.0 许可证，包含归档协议、命令行工具（CLI）、具备自愈能力的 BitTorrent v2 做种网络，以及可直接接入的 `HF_ENDPOINT` 代理。即使中心化平台离线、移除仓库或被要求下架内容，用户也能长期验证和下载开放权重模型与数据集。
 
 ---
 
@@ -370,4 +370,4 @@ make build
 
 开源 AI 是大家共享的公共资源。欢迎运行做种节点、用已有权重跨源做种、镜像目录快照、为模型哈希提供见证，或在 [GitHub](https://github.com/nirholas/seedvault) 上提交 Pull Request。
 
-本项目采用 [MIT 许可证](LICENSE)。
+本项目采用 [Apache License 2.0](LICENSE)。源自 OpenFace 的部分仍遵循 MIT 许可证，详见 [NOTICE](NOTICE)。

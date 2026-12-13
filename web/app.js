@@ -423,7 +423,7 @@ function renderFundingChannels() {
   }
   rows.push(`<div class="infra-row"><span>Donate Spare Disk / Bandwidth</span><button type="button" class="copy-inline" data-nav="swarm">Pledge Simulator →</button></div>`);
   if (cfg.github_repo) {
-    rows.push(`<div class="infra-row"><span>Source Code (MIT)</span><a class="text-link-sm" href="https://github.com/${escapeHTML(cfg.github_repo)}" target="_blank" rel="noopener">${escapeHTML(cfg.github_repo)} →</a></div>`);
+    rows.push(`<div class="infra-row"><span>Source Code (Apache-2.0)</span><a class="text-link-sm" href="https://github.com/${escapeHTML(cfg.github_repo)}" target="_blank" rel="noopener">${escapeHTML(cfg.github_repo)} →</a></div>`);
   }
 
   box.innerHTML = rows.join("");

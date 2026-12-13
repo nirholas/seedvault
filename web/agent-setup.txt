@@ -8,7 +8,7 @@
 #
 # Canonical Git-Auditable Doc (full git commit history):
 #   https://github.com/nirholas/seedvault/blob/main/docs/node-setup.md
-# Repository (MIT):
+# Repository (Apache-2.0):
 #   https://github.com/nirholas/seedvault
 
 ===============================================================================
