@@ -1,0 +1,42 @@
+{
+  "name": "@nirholas/seedvault-mcp",
+  "version": "0.1.1",
+  "description": "MCP server for Seedvault, the censorship-resistant BitTorrent v2 archive for open-weight AI models and datasets. Downloads the SHA-256 verified seedvault release binary and runs `seedvault mcp`.",
+  "mcpName": "io.github.nirholas/seedvault",
+  "type": "module",
+  "bin": {
+    "seedvault-mcp": "bin/seedvault-mcp.mjs"
+  },
+  "files": [
+    "bin/",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "seedvault",
+    "ai-models",
+    "datasets",
+    "archive",
+    "bittorrent",
+    "dht",
+    "huggingface",
+    "censorship-resistant"
+  ],
+  "author": "nirholas (https://github.com/nirholas)",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/nirholas/seedvault#mcp-server-for-ai-agents",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nirholas/seedvault.git",
+    "directory": "npm"
+  },
+  "bugs": "https://github.com/nirholas/seedvault/issues"
+}

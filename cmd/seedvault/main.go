@@ -81,6 +81,8 @@ func main() {
 		err = cmdPublish(os.Args[2:])
 	case "keygen":
 		err = cmdKeygen(os.Args[2:])
+	case "mcp":
+		err = cmdMCP(os.Args[2:])
 	case "version", "-v", "--version":
 		fmt.Printf("seedvault %s (Seedvault Protocol v1 — Hybrid BT v2 + WebSeeds — https://seedvault.example)\n", version)
 		return
@@ -129,6 +131,7 @@ Commands:
   worker         Run a distributed zero-disk witness indexer worker polling /api/v1/archive/jobs/claim
   mirror-sync    Clone the full Seedvault catalog snapshot (+ optional .torrent blobs) for independent mirroring
   keygen         Generate an Ed25519 witness keypair for signing Seedvault manifests
+  mcp            Run a Model Context Protocol server over stdio for AI agents (search, resolve, find, verify, pack)
   version        Print version info
 
 Run "seedvault <command> -h" for detailed flags.

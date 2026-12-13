@@ -1,0 +1,28 @@
+name: MCP launcher
+
+on:
+  push:
+    branches: [main]
+    paths: ["npm/**", "cmd/seedvault/**", ".github/workflows/mcp-launcher.yml"]
+  pull_request:
+    paths: ["npm/**", "cmd/seedvault/**", ".github/workflows/mcp-launcher.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: CGO_ENABLED=0 go build -o "$RUNNER_TEMP/seedvault" ./cmd/seedvault
+      - run: npm test
+        working-directory: npm
+        env:
+          SEEDVAULT_TEST_BIN: ${{ runner.temp }}/seedvault
