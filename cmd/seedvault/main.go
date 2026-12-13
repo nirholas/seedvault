@@ -91,6 +91,8 @@ func main() {
 		err = cmdMCP(os.Args[2:])
 	case "tor":
 		err = cmdTor(os.Args[2:])
+	case "mine":
+		err = cmdMine(os.Args[2:])
 	case "version", "-v", "--version":
 		fmt.Printf("seedvault %s (Seedvault Protocol v1 — Hybrid BT v2 + WebSeeds — https://seedvault.example)\n", version)
 		return
@@ -140,6 +142,7 @@ Commands:
   mirror-sync    Clone the full Seedvault catalog snapshot (+ optional .torrent blobs) for independent mirroring
   keygen         Generate an Ed25519 witness keypair for signing Seedvault manifests
   mcp            Run a Model Context Protocol server over stdio for AI agents (search, resolve, find, verify, pack)
+  mine           Storage-bound proof of work: mine with archive data you keep on disk (mine status: epoch + ledger)
   tor            Tor routing status and onion address (SEEDVAULT_TOR=off|onion|all; see docs/tor.md)
   version        Print version info
 

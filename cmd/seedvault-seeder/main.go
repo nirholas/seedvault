@@ -18,7 +18,9 @@ import (
 
 	"github.com/nirholas/seedvault/pkg/manifest"
 	"github.com/nirholas/seedvault/pkg/p2p"
+	"github.com/nirholas/seedvault/pkg/pow"
 	"github.com/nirholas/seedvault/pkg/seeder"
+	"github.com/nirholas/seedvault/pkg/tornet"
 	"github.com/nirholas/seedvault/pkg/updater"
 )
 
@@ -47,6 +49,10 @@ func main() {
 	dryRun := flag.Bool("dry-run", false, "Log planned adoptions without writing files or sending heartbeats")
 	once := flag.Bool("once", false, "Run a single sync cycle and exit")
 	showVersion := flag.Bool("version", false, "Print version info and exit")
+	mine := flag.Bool("mine", envOr("ENABLE_MINING", "false") == "true", "Also mine storage-bound proof of work with the archives this node holds")
+	minerKey := flag.String("miner-key", envOr("MINER_KEY_FILE", ""), "Miner Ed25519 key file (default <data-dir>/miner.key, created if missing)")
+	minerThreads := flag.Int("miner-threads", envIntOr("MINER_THREADS", 1), "Mining threads (each performs one 16 KiB random disk read per attempt)")
+	minerPayout := flag.String("miner-payout", envOr("MINER_PAYOUT", ""), "Optional payout address recorded with every solution")
 	flag.Parse()
 
 	if *showVersion {
@@ -161,6 +167,36 @@ func main() {
 				case <-t.C:
 					check()
 				}
+			}
+		}()
+	}
+
+	if *mine && !*dryRun {
+		keyPath := strings.TrimSpace(*minerKey)
+		if keyPath == "" {
+			keyPath = filepath.Join(*dataDir, "miner.key")
+		}
+		key, created, err := pow.LoadOrCreateKey(keyPath)
+		if err != nil {
+			log.Fatalf("miner key: %v", err)
+		}
+		if created {
+			log.Printf("[seedvault-seeder] created miner key %s (back it up: credited work belongs to it)", keyPath)
+		}
+		go func() {
+			err := pow.RunMiner(ctx, pow.ClientConfig{
+				API:                 *api,
+				Key:                 key,
+				Payout:              strings.TrimSpace(*minerPayout),
+				Threads:             *minerThreads,
+				DataDirs:            []string{*dataDir},
+				CacheDir:            filepath.Join(*dataDir, "pow-cache"),
+				HTTP:                tornet.NewHTTPClient(2 * time.Minute),
+				TrustedWitnessesCSV: *trustedWitnessesCSV,
+				AllowUnverified:     *allowUnverified,
+			})
+			if err != nil {
+				log.Printf("[seedvault-seeder] miner stopped: %v", err)
 			}
 		}()
 	}

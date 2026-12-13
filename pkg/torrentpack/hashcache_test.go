@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const testPieceLen = 16 * 1024
@@ -36,9 +37,13 @@ func writeTestTree(t *testing.T, dir string) map[string][]byte {
 	return files
 }
 
+// testCreatedAt pins the torrent "creation date" so byte comparisons between packs made
+// in different wall-clock seconds stay deterministic.
+var testCreatedAt = time.Unix(1700000000, 0).UTC()
+
 func packDir(t *testing.T, dir string, cache HashCache) *PackResult {
 	t.Helper()
-	res, err := PackDirectory(dir, PackOptions{Name: "org--repo@rev", PieceLength: testPieceLen, HashCache: cache})
+	res, err := PackDirectory(dir, PackOptions{Name: "org--repo@rev", PieceLength: testPieceLen, HashCache: cache, CreatedAt: testCreatedAt})
 	if err != nil {
 		t.Fatalf("PackDirectory: %v", err)
 	}
@@ -98,7 +103,7 @@ func TestHashCacheReusesUnchangedFilesWithIdenticalOutput(t *testing.T) {
 			return nil, os.ErrPermission
 		}
 	}
-	noRead, err := PackStream(specs, PackOptions{Name: "org--repo@rev", PieceLength: testPieceLen, HashCache: cache})
+	noRead, err := PackStream(specs, PackOptions{Name: "org--repo@rev", PieceLength: testPieceLen, HashCache: cache, CreatedAt: testCreatedAt})
 	if err != nil {
 		t.Fatalf("PackStream without reads: %v", err)
 	}
@@ -144,7 +149,7 @@ func TestHashCacheBindsPaddingAndPieceLength(t *testing.T) {
 	assertSameTorrent(t, packDir(t, dir, cache), packDir(t, dir, nil))
 
 	// A different piece length must not reuse hashes computed for another one.
-	opts := PackOptions{Name: "org--repo@rev", PieceLength: 2 * testPieceLen}
+	opts := PackOptions{Name: "org--repo@rev", PieceLength: 2 * testPieceLen, CreatedAt: testCreatedAt}
 	want, err := PackDirectory(dir, opts)
 	if err != nil {
 		t.Fatal(err)
