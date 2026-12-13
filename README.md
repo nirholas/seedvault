@@ -6,7 +6,7 @@ English | [简体中文](README.zh-CN.md)
 
 Full Release History: **[CHANGELOG.md](CHANGELOG.md)** · Operator Guide: **[docs/node-setup.md](docs/node-setup.md)** · Protocol Spec: **[spec/CANONICAL_PACKING.md](spec/CANONICAL_PACKING.md)**
 
-Seedvault is an MIT-licensed archival protocol, CLI, self-healing BitTorrent v2 seeder network, and drop-in `HF_ENDPOINT` proxy built to guarantee that open-weight models and datasets remain permanently verifiable and downloadable—even if centralized hubs go offline, delist repositories, or face takedowns.
+Seedvault is an Apache-2.0-licensed archival protocol, CLI, self-healing BitTorrent v2 seeder network, and drop-in `HF_ENDPOINT` proxy built to guarantee that open-weight models and datasets remain permanently verifiable and downloadable—even if centralized hubs go offline, delist repositories, or face takedowns.
 
 ---
 
@@ -368,4 +368,4 @@ make build
 
 Open-source AI is a shared public good. Contributions are welcome—run a seeder node, cross-seed weights already on disk, mirror the catalog snapshot, witness model hashes, or open a pull request on [GitHub](https://github.com/nirholas/seedvault).
 
-Released under the [MIT License](LICENSE).
+Released under the [Apache License 2.0](LICENSE). Portions derived from OpenFace remain under the MIT License; see [NOTICE](NOTICE).
