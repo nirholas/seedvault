@@ -30,6 +30,7 @@ import (
 	"github.com/nirholas/seedvault/pkg/manifest"
 	"github.com/nirholas/seedvault/pkg/mirror"
 	"github.com/nirholas/seedvault/pkg/p2p"
+	"github.com/nirholas/seedvault/pkg/tornet"
 	"github.com/nirholas/seedvault/pkg/torrentpack"
 )
 
@@ -185,7 +186,7 @@ func NewDaemon(cfg Config) (*Daemon, error) {
 
 	d := &Daemon{
 		cfg:              cfg,
-		httpClient:       &http.Client{Timeout: 30 * time.Second},
+		httpClient:       tornet.NewHTTPClient(30 * time.Second),
 		trustedWitnesses: trusted,
 		enforceWitness:   enforce,
 		adopted:          make(map[string]adoptedRepo),

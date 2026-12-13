@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/nirholas/seedvault/pkg/tornet"
 )
 
 const (
@@ -74,7 +76,7 @@ func safeGitHubRedirect(req *http.Request, via []*http.Request) error {
 }
 
 func defaultHTTPClient(timeout time.Duration, rawURL string) *http.Client {
-	c := &http.Client{Timeout: timeout}
+	c := tornet.NewHTTPClient(timeout)
 	if u, err := url.Parse(rawURL); err == nil {
 		host := strings.ToLower(u.Hostname())
 		if host == "github.com" || host == "api.github.com" {
@@ -403,7 +405,7 @@ func NotifyIfOutdated(currentVersion, cacheDir string, w io.Writer) {
 	res, err := CheckLatest(ctx, Options{
 		CurrentVersion: currentVersion,
 		CacheDir:       cacheDir,
-		HTTPClient:     &http.Client{Timeout: 2 * time.Second},
+		HTTPClient:     tornet.NewHTTPClient(2 * time.Second),
 	})
 	if err != nil || !res.UpdateAvailable {
 		return

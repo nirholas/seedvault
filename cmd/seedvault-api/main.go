@@ -32,6 +32,7 @@ import (
 	"github.com/nirholas/seedvault/pkg/dhtkeep"
 	"github.com/nirholas/seedvault/pkg/manifest"
 	"github.com/nirholas/seedvault/pkg/mirror"
+	"github.com/nirholas/seedvault/pkg/tornet"
 	"github.com/nirholas/seedvault/pkg/torrentpack"
 	"github.com/nirholas/seedvault/pkg/tracker"
 )
@@ -45,6 +46,7 @@ type apiConfig struct {
 	trustedProxyCIDRs []*net.IPNet
 	trustCloudflare   bool
 	upstreamHF        string
+	onion             *onionState // nil unless --tor-hidden-service is enabled
 }
 
 func main() {
@@ -63,7 +65,17 @@ func main() {
 	trustProxy := flag.Bool("trust-proxy", envOr("SEEDVAULT_TRUST_PROXY", "false") == "true", "Trust reverse-proxy forwarded IP headers from Caddy/nginx (enable behind reverse proxy)")
 	trustedProxyCSV := flag.String("trusted-proxy-cidrs", envOr("SEEDVAULT_TRUSTED_PROXY_CIDRS", "127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"), "Comma-separated CIDRs permitted to supply X-Real-IP/X-Forwarded-For when --trust-proxy is enabled")
 	trustCloudflare := flag.Bool("trust-cloudflare", envOr("SEEDVAULT_TRUST_CLOUDFLARE", "false") == "true", "Trust CF-Connecting-IP header (enable ONLY when behind Cloudflare orange-cloud proxy)")
+	torHidden := flag.Bool("tor-hidden-service", envOr("SEEDVAULT_TOR_HIDDEN_SERVICE", "false") == "true", "Also serve this gateway as a Tor onion service with a stable .onion address (key kept in <data-dir>/tor)")
+	torControl := flag.String("tor-control", envOr("SEEDVAULT_TOR_CONTROL", ""), "Control port of a running tor (host:port or unix:/path); default 127.0.0.1:9051, else launch tor")
+	torLaunch := flag.Bool("tor-launch", envOr("SEEDVAULT_TOR_LAUNCH", "true") == "true", "Launch a private tor process when no tor control port is reachable")
+	torBinary := flag.String("tor-binary", envOr("SEEDVAULT_TOR_BINARY", "tor"), "tor executable used by --tor-launch")
+	torListen := flag.String("tor-onion-listen", envOr("SEEDVAULT_TOR_ONION_LISTEN", "127.0.0.1:0"), "Local address of the onion-only HTTP listener tor forwards to")
+	torTarget := flag.String("tor-onion-target", envOr("SEEDVAULT_TOR_ONION_TARGET", ""), "Address tor should forward onion traffic to, when tor runs on another host/container (default: the onion listener)")
 	flag.Parse()
+
+	if err := tornet.ValidateEnv(); err != nil {
+		log.Fatalf("invalid Tor configuration: %v", err)
+	}
 
 	store, err := catalog.NewStore(*dataDir)
 	if err != nil {
@@ -109,6 +121,9 @@ func main() {
 		trustCloudflare:   *trustCloudflare,
 		upstreamHF:        "https://huggingface.co",
 	}
+	if *torHidden {
+		cfg.onion = &onionState{}
+	}
 	if len(cfg.trustedWitnesses) > 0 || cfg.publishToken != "" || cfg.readOnly {
 		log.Printf("[seedvault-api] publish protection ACTIVE (trusted_witnesses=%d token_set=%v admin_split=%v read_only=%v)",
 			len(cfg.trustedWitnesses), cfg.publishToken != "", cfg.adminToken != "", cfg.readOnly)
@@ -149,6 +164,21 @@ func main() {
 	}
 
 	handler := buildRouter(store, *webDir, cfg)
+	var onionSrv *http.Server
+	if *torHidden {
+		onionSrv, err = startOnionService(ctx, onionOptions{
+			Enabled:     true,
+			DataDir:     *dataDir,
+			ControlAddr: *torControl,
+			Launch:      *torLaunch,
+			TorBinary:   *torBinary,
+			ListenAddr:  *torListen,
+			TargetAddr:  *torTarget,
+		}, handler, cfg.onion, &bgWG)
+		if err != nil {
+			log.Fatalf("failed to open onion listener %s: %v", *torListen, err)
+		}
+	}
 	srv := &http.Server{
 		Addr:              *addr,
 		Handler:           handler,
@@ -165,6 +195,9 @@ func main() {
 		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(shutCtx)
+		if onionSrv != nil {
+			_ = onionSrv.Shutdown(shutCtx)
+		}
 	}()
 
 	displayAddr := *addr
@@ -190,19 +223,25 @@ func buildRouter(store *catalog.Store, webDir string, cfg apiConfig) http.Handle
 	padLimiter := newRateLimiter(600, time.Minute)
 
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{
+		body := map[string]any{
 			"status":               "ok",
 			"service":              "seedvault-api",
 			"version":              "0.1.1",
 			"publish_auth_enabled": cfg.readOnly || len(cfg.trustedWitnesses) > 0 || cfg.publishToken != "",
 			"read_only":            cfg.readOnly,
 			"time":                 time.Now().UTC(),
-		})
+		}
+		if cfg.onion != nil {
+			onionURL, onionStatus := cfg.onion.snapshot()
+			body["onion_url"] = onionURL
+			body["onion_status"] = onionStatus
+		}
+		writeJSON(w, http.StatusOK, body)
 	})
 
 	mux.HandleFunc("/api/v1/mirrors", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=60")
-		mirrors := mirror.ListMirrors(os.Getenv("SEEDVAULT_EXTRA_MIRRORS"))
+		mirrors := withOnionMirror(mirror.ListMirrors(os.Getenv("SEEDVAULT_EXTRA_MIRRORS")), cfg.onion)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"count":    len(mirrors),
 			"trackers": torrentpack.DefaultTrackers,
@@ -1330,7 +1369,8 @@ func syncMirrorOnceVerified(ctx context.Context, client *http.Client, store *cat
 
 func runMirrorSyncLoop(ctx context.Context, store *catalog.Store, upstream string, trustedWitnesses map[string]bool, enforceWitness bool) {
 	client := &http.Client{
-		Timeout: 60 * time.Second,
+		Transport: tornet.NewTransport(),
+		Timeout:   60 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 5 {
 				return fmt.Errorf("too many redirects")
@@ -1372,6 +1412,10 @@ func runMirrorSyncLoop(ctx context.Context, store *catalog.Store, upstream strin
 }
 
 func runTrackerScrapeLoop(ctx context.Context, store *catalog.Store) {
+	if err := tornet.CheckClearnet("UDP tracker scraping"); err != nil {
+		log.Printf("[seedvault-api] tracker scraping disabled: %v", err)
+		return
+	}
 	var udpTrackers []string
 	for _, tr := range torrentpack.DefaultTrackers {
 		if strings.HasPrefix(tr, "udp://") {

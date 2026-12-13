@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"os"
 	"strings"
+
+	"github.com/nirholas/seedvault/pkg/tornet"
 )
 
 // PrimaryURL is the canonical primary Seedvault gateway.
@@ -142,7 +144,7 @@ func GetWithFailover(ctx context.Context, client *http.Client, bases []string, p
 // (for example, If-None-Match for conditional ETag caching).
 func GetWithHeadersFailover(ctx context.Context, client *http.Client, bases []string, path string, headers map[string]string) (*http.Response, string, error) {
 	if client == nil {
-		client = http.DefaultClient
+		client = tornet.NewHTTPClient(0)
 	}
 	if len(bases) == 0 {
 		bases = BuildCandidateList(PrimaryURL, nil)
@@ -209,7 +211,7 @@ func GetWithHeadersFailover(ctx context.Context, client *http.Client, bases []st
 // transport errors, 5xx responses, or 429 rate-limit responses.
 func PostJSONWithFailover(ctx context.Context, client *http.Client, bases []string, path string, body []byte) (*http.Response, string, error) {
 	if client == nil {
-		client = http.DefaultClient
+		client = tornet.NewHTTPClient(0)
 	}
 	if len(bases) == 0 {
 		bases = BuildCandidateList(PrimaryURL, nil)

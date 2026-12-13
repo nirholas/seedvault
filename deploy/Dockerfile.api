@@ -8,7 +8,8 @@ COPY cmd/seedvault-api ./cmd/seedvault-api
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/seedvault-api ./cmd/seedvault-api
 
 FROM alpine:3.25
-RUN apk add --no-cache ca-certificates tzdata && \
+# tor powers the optional built-in onion service (SEEDVAULT_TOR_HIDDEN_SERVICE=true).
+RUN apk add --no-cache ca-certificates tzdata tor && \
     adduser -D -H -u 10001 seedvault
 WORKDIR /app
 COPY --from=builder /out/seedvault-api /usr/local/bin/seedvault-api

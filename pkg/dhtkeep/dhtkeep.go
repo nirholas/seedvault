@@ -27,6 +27,7 @@ import (
 	"github.com/anacrolix/torrent/bencode"
 
 	"github.com/nirholas/seedvault/pkg/manifest"
+	"github.com/nirholas/seedvault/pkg/tornet"
 	"github.com/nirholas/seedvault/pkg/torrentpack"
 )
 
@@ -312,6 +313,9 @@ func verifyRawBEP44(pubHex string, salt []byte, seq int64, rawV, sig []byte, tru
 // StartServer starts a standalone UDP Mainline DHT server (ephemeral port when listenAddr == "")
 // and bootstraps into the DHT network up to bootstrapTimeout.
 func StartServer(ctx context.Context, listenAddr string, bootstrapAddrs []string) (*dht.Server, error) {
+	if err := tornet.CheckClearnet("Mainline DHT lookups"); err != nil {
+		return nil, err
+	}
 	if listenAddr == "" {
 		listenAddr = ":0"
 	}

@@ -20,6 +20,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/nirholas/seedvault/pkg/tornet"
 )
 
 const (
@@ -135,6 +137,7 @@ func Download(ctx context.Context, opts Options) (*Result, error) {
 			IdleConnTimeout:       60 * time.Second,
 			ResponseHeaderTimeout: 30 * time.Second,
 		}
+		tornet.Apply(transport)
 		client = &http.Client{
 			Transport:     transport,
 			Timeout:       0,

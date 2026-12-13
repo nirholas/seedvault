@@ -32,6 +32,7 @@ import (
 	"github.com/nirholas/seedvault/pkg/mirror"
 	"github.com/nirholas/seedvault/pkg/p2p"
 	"github.com/nirholas/seedvault/pkg/seeder"
+	"github.com/nirholas/seedvault/pkg/tornet"
 	"github.com/nirholas/seedvault/pkg/torrentpack"
 	"github.com/nirholas/seedvault/pkg/updater"
 	"github.com/nirholas/seedvault/pkg/worker"
@@ -42,6 +43,11 @@ const version = "0.1.1"
 func main() {
 	if len(os.Args) < 2 {
 		printUsage()
+		os.Exit(1)
+	}
+
+	if err := tornet.ValidateEnv(); err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)
 	}
 
@@ -83,6 +89,8 @@ func main() {
 		err = cmdKeygen(os.Args[2:])
 	case "mcp":
 		err = cmdMCP(os.Args[2:])
+	case "tor":
+		err = cmdTor(os.Args[2:])
 	case "version", "-v", "--version":
 		fmt.Printf("seedvault %s (Seedvault Protocol v1 — Hybrid BT v2 + WebSeeds — https://seedvault.example)\n", version)
 		return
@@ -132,6 +140,7 @@ Commands:
   mirror-sync    Clone the full Seedvault catalog snapshot (+ optional .torrent blobs) for independent mirroring
   keygen         Generate an Ed25519 witness keypair for signing Seedvault manifests
   mcp            Run a Model Context Protocol server over stdio for AI agents (search, resolve, find, verify, pack)
+  tor            Tor routing status and onion address (SEEDVAULT_TOR=off|onion|all; see docs/tor.md)
   version        Print version info
 
 Run "seedvault <command> -h" for detailed flags.
@@ -209,7 +218,7 @@ func cmdPull(args []string) error {
 
 	apiBase := strings.TrimRight(*catalogAPI, "/")
 	apiMirrors := mirror.BuildCandidateList(apiBase, nil)
-	metaClient := &http.Client{Timeout: 30 * time.Second}
+	metaClient := tornet.NewHTTPClient(30 * time.Second)
 	entryPath := fmt.Sprintf("/api/v1/repos/%s/%s", *repoType, *repoID)
 	if strings.TrimSpace(*subset) != "" {
 		entryPath += "?subset=" + url.QueryEscape(strings.TrimSpace(*subset))
@@ -744,7 +753,7 @@ func cmdMirrorSync(args []string) error {
 		return err
 	}
 
-	httpClient := &http.Client{Timeout: 60 * time.Second}
+	httpClient := tornet.NewHTTPClient(60 * time.Second)
 	candidates := mirror.BuildCandidateList(base, nil)
 	fmt.Printf("[seedvault] fetching catalog snapshot from %s/api/v1/snapshot/catalog.jsonl...\n", base)
 	resp, winner, err := mirror.GetWithFailover(context.Background(), httpClient, candidates, "/api/v1/snapshot/catalog.jsonl")
@@ -1217,7 +1226,7 @@ func cmdSeedHFCache(args []string) error {
 
 	apiBase := strings.TrimRight(strings.TrimSpace(*apiURL), "/")
 	gwBase := strings.TrimRight(strings.TrimSpace(*webseedGW), "/")
-	httpClient := &http.Client{Timeout: 20 * time.Second}
+	httpClient := tornet.NewHTTPClient(20 * time.Second)
 	hf := hfclient.NewClient("")
 
 	var ready []*cacheSeedCandidate
@@ -2082,7 +2091,7 @@ func publishToCatalogWithDHT(apiBase, publishToken string, m *manifest.Manifest,
 	if publishToken != "" {
 		req.Header.Set("Authorization", "Bearer "+publishToken)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := tornet.NewHTTPClient(0).Do(req)
 	if err != nil {
 		return err
 	}

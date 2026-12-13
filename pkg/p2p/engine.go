@@ -29,6 +29,7 @@ import (
 
 	"github.com/nirholas/seedvault/pkg/catalog"
 	"github.com/nirholas/seedvault/pkg/dhtkeep"
+	"github.com/nirholas/seedvault/pkg/tornet"
 	"github.com/nirholas/seedvault/pkg/torrentpack"
 )
 
@@ -86,6 +87,10 @@ const localCompletionDirName = ".seedvault-local-completion"
 
 // NewEngine starts a pure-Go BitTorrent + Mainline DHT + WebSeed engine.
 func NewEngine(cfg Config) (*Engine, error) {
+	// BitTorrent peer, DHT and uTP traffic can't ride Tor; refuse it in SEEDVAULT_TOR=all mode.
+	if err := tornet.CheckClearnet("BitTorrent peer networking"); err != nil {
+		return nil, err
+	}
 	if cfg.DataDir == "" {
 		cfg.DataDir = filepath.Join(os.TempDir(), "seedvault-p2p")
 	}
@@ -120,7 +125,8 @@ func NewEngine(cfg Config) (*Engine, error) {
 	// Use dedicated parallel HTTP/1.1 TCP streams (empty TLSNextProto avoids HTTP/2
 	// single-connection window throttling on high-RTT links), large per-host pools,
 	// and DisableCompression so binary weight shards stream directly without gzip overhead.
-	tc.WebTransport = &http.Transport{
+	// Webseed HTTP follows the Tor policy like every other Seedvault HTTP client.
+	tc.WebTransport = tornet.Apply(&http.Transport{
 		Proxy: http.ProxyFromEnvironment,
 		DialContext: (&net.Dialer{
 			Timeout:   15 * time.Second,
@@ -138,7 +144,7 @@ func NewEngine(cfg Config) (*Engine, error) {
 		ReadBufferSize:        256 * 1024,
 		WriteBufferSize:       64 * 1024,
 		DisableCompression:    true,
-	}
+	})
 
 	hashers := runtime.NumCPU()
 	if hashers < 4 {
