@@ -50,24 +50,28 @@ func ClassifyHealth(seeders int) HealthStatus {
 
 // Entry combines an immutable Seedvault Manifest with live swarm health telemetry.
 type Entry struct {
-	Manifest         manifest.Manifest `json:"manifest"`
-	SeederCount      int               `json:"seeder_count"`
-	SyncingCount     int               `json:"syncing_count,omitempty"`
-	TrackerSeeders   int               `json:"tracker_seeders,omitempty"`
-	TrackerLeechers  int               `json:"tracker_leechers,omitempty"`
-	TrackerScrapedAt time.Time         `json:"tracker_scraped_at,omitempty"`
-	Health           HealthStatus      `json:"health"`
-	VerifiedWitness  int               `json:"verified_witnesses"`
-	VerifiedOrg      bool              `json:"verified_org"`
-	HasPickleFiles   bool              `json:"has_pickle_files,omitempty"`
-	HasPythonCode    bool              `json:"has_python_code,omitempty"`
-	PythonFiles      []string          `json:"python_files,omitempty"`
-	FileCount        int               `json:"file_count,omitempty"`
-	SubsetCount      int               `json:"subset_count,omitempty"`
-	HasTorrentBlob   bool              `json:"has_torrent_blob"`
-	SliceHealth      *SliceHealth      `json:"slice_health,omitempty"`
-	DHTRecord        *dhtkeep.Record   `json:"dht_record,omitempty"`
-	UpdatedAt        time.Time         `json:"updated_at"`
+	Manifest       manifest.Manifest `json:"manifest"`
+	SeederCount    int               `json:"seeder_count"`
+	SyncingCount   int               `json:"syncing_count,omitempty"`
+	TrackerSeeders int               `json:"tracker_seeders,omitempty"`
+	// HeartbeatSeeders counts only subnet-deduplicated seedvault-seeder heartbeats (the slice
+	// bottleneck for partitioned archives). Unlike SeederCount it ignores tracker scrapes, which
+	// anyone can inflate, so seeders use it for eviction decisions.
+	HeartbeatSeeders int             `json:"heartbeat_seeders"`
+	TrackerLeechers  int             `json:"tracker_leechers,omitempty"`
+	TrackerScrapedAt time.Time       `json:"tracker_scraped_at,omitempty"`
+	Health           HealthStatus    `json:"health"`
+	VerifiedWitness  int             `json:"verified_witnesses"`
+	VerifiedOrg      bool            `json:"verified_org"`
+	HasPickleFiles   bool            `json:"has_pickle_files,omitempty"`
+	HasPythonCode    bool            `json:"has_python_code,omitempty"`
+	PythonFiles      []string        `json:"python_files,omitempty"`
+	FileCount        int             `json:"file_count,omitempty"`
+	SubsetCount      int             `json:"subset_count,omitempty"`
+	HasTorrentBlob   bool            `json:"has_torrent_blob"`
+	SliceHealth      *SliceHealth    `json:"slice_health,omitempty"`
+	DHTRecord        *dhtkeep.Record `json:"dht_record,omitempty"`
+	UpdatedAt        time.Time       `json:"updated_at"`
 }
 
 // TrackerCounts holds aggregated live BitTorrent tracker counts for one infohash_v1.
@@ -83,8 +87,9 @@ type ArchiveJob struct {
 	RepoType    string    `json:"repo_type"`
 	Revision    string    `json:"revision"`
 	SubmittedBy string    `json:"submitted_by,omitempty"`
-	SourceKey   string    `json:"-"`      // Ephemeral salted subnet hash for per-source queue quotas (never persisted)
-	Status      string    `json:"status"` // "queued", "indexing", "completed", "failed"
+	ClaimedBy   string    `json:"claimed_by,omitempty"` // worker that last claimed the job
+	SourceKey   string    `json:"-"`                    // Ephemeral salted subnet hash for per-source queue quotas (never persisted)
+	Status      string    `json:"status"`               // "queued", "indexing", "completed", "failed"
 	Error       string    `json:"error,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
@@ -175,19 +180,20 @@ type persistedState struct {
 
 // Store is a thread-safe, file-backed catalog and Swarm Health engine.
 type Store struct {
-	mu                sync.RWMutex
-	dataDir           string
-	sourceSalt        [16]byte                                    // Ephemeral random salt for privacy-preserving subnet hashing
-	entries           map[string]*Entry                           // key: repoType + ":" + repoID ["::" + subset]
-	jobs              map[string]*ArchiveJob                      // key: job ID
-	heartbeats        map[string]map[string]peerRecord            // infoHashV2 -> peerID -> record (verified full archive)
-	sliceHeartbeats   map[string]map[string]map[string]peerRecord // infoHashV2 -> sliceID -> peerID -> record (verified partial slice)
-	syncingHeartbeats map[string]map[string]peerRecord            // infoHashV2 -> peerID -> record (actively downloading/syncing)
-	peerTTL           time.Duration
-	sliceTargetBytes  int64         // 0 = DefaultSliceTargetBytes; overrideable for deterministic tests
-	flushInterval     time.Duration // Debounce interval for high-frequency telemetry writes (default 30s)
-	dirty             bool
-	flushTimer        *time.Timer
+	mu                  sync.RWMutex
+	dataDir             string
+	sourceSalt          [16]byte                                    // Ephemeral random salt for privacy-preserving subnet hashing
+	entries             map[string]*Entry                           // key: repoType + ":" + repoID ["::" + subset]
+	jobs                map[string]*ArchiveJob                      // key: job ID
+	lastRefusedRemovals int                                         // mirror-sync removals refused by the mass-removal guard
+	heartbeats          map[string]map[string]peerRecord            // infoHashV2 -> peerID -> record (verified full archive)
+	sliceHeartbeats     map[string]map[string]map[string]peerRecord // infoHashV2 -> sliceID -> peerID -> record (verified partial slice)
+	syncingHeartbeats   map[string]map[string]peerRecord            // infoHashV2 -> peerID -> record (actively downloading/syncing)
+	peerTTL             time.Duration
+	sliceTargetBytes    int64         // 0 = DefaultSliceTargetBytes; overrideable for deterministic tests
+	flushInterval       time.Duration // Debounce interval for high-frequency telemetry writes (default 30s)
+	dirty               bool
+	flushTimer          *time.Timer
 }
 
 // NewStore opens or initializes an Seedvault catalog directory.
@@ -1672,6 +1678,7 @@ func (s *Store) recomputeEntryHealthLocked(e *Entry, now time.Time) {
 			e.TrackerLeechers = 0
 		}
 		effSeeders := len(fullPeers)
+		e.HeartbeatSeeders = effSeeders
 		if ts > effSeeders {
 			effSeeders = ts
 		}
@@ -1756,6 +1763,7 @@ func (s *Store) recomputeEntryHealthLocked(e *Entry, now time.Time) {
 		e.TrackerLeechers = 0
 	}
 	effSeeders := sh.MinSliceSeeders
+	e.HeartbeatSeeders = effSeeders
 	if ts > effSeeders {
 		effSeeders = ts
 	}
@@ -2030,6 +2038,18 @@ func (s *Store) ExportSnapshotJSONL() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// MaxReconcileRemovalsFloor is how many upstream removals one mirror sync may always apply;
+// above it, a sync may remove at most 10% of the catalog (see ImportSnapshotJSONLVerified).
+const MaxReconcileRemovalsFloor = 10
+
+// LastRefusedRemovals returns how many removals the most recent ImportSnapshotJSONLVerified
+// refused to apply because they exceeded the mass-removal guard (0 if none were refused).
+func (s *Store) LastRefusedRemovals() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.lastRefusedRemovals
+}
+
 // ImportSnapshotJSONL merges a catalog JSONL snapshot from an upstream Seedvault mirror,
 // enabling hot-standby mirror replication and anti-shutdown resilience.
 func (s *Store) ImportSnapshotJSONL(jsonlData []byte) (int, error) {
@@ -2056,6 +2076,12 @@ func (s *Store) ImportSnapshotJSONLVerified(jsonlData []byte, trustedWitnesses m
 		var incoming Entry
 		if err := json.Unmarshal([]byte(line), &incoming); err != nil {
 			continue
+		}
+		// Upstream still lists this key even if we reject the line below (bad schema, failed
+		// witness check): a rejected line must never read as an upstream removal.
+		if strings.TrimSpace(incoming.Manifest.RepoID) != "" {
+			seenKeys[entrySubsetKey(incoming.Manifest.RepoType, strings.TrimSpace(incoming.Manifest.RepoID),
+				torrentpack.SanitizeSubsetLabel(incoming.Manifest.Subset))] = true
 		}
 		if incoming.Manifest.RepoID == "" || incoming.Manifest.InfoHashV2 == "" {
 			continue
@@ -2122,8 +2148,24 @@ func (s *Store) ImportSnapshotJSONLVerified(jsonlData []byte, trustedWitnesses m
 	}
 
 	removed := 0
+	s.lastRefusedRemovals = 0
 	if reconcileRemovals && imported > 0 {
+		candidates := 0
+		for k := range s.entries {
+			if !seenKeys[k] {
+				candidates++
+			}
+		}
+		// A snapshot that would delist more than a tenth of a sizeable catalog at once looks
+		// like a truncated, broken or hostile upstream, not a takedown: keep everything.
+		if candidates > MaxReconcileRemovalsFloor && candidates*10 > len(s.entries) {
+			s.lastRefusedRemovals = candidates
+			candidates = 0
+		}
 		for k, e := range s.entries {
+			if candidates == 0 {
+				break
+			}
 			if seenKeys[k] {
 				continue
 			}
@@ -2164,24 +2206,40 @@ func (s *Store) ClaimNextArchiveJob(workerID string) (*ArchiveJob, bool) {
 		return nil, false
 	}
 	oldest.Status = "indexing"
-	oldest.SubmittedBy = workerID
+	oldest.ClaimedBy = workerID
 	oldest.UpdatedAt = time.Now().UTC().Truncate(time.Second)
 	_ = s.saveLocked()
 	cp := *oldest
 	return &cp, true
 }
 
-// CompleteArchiveJob records the final outcome of a claimed archival job.
+// Errors returned by CompleteArchiveJob.
+var (
+	ErrJobNotFound      = errors.New("catalog: archive job not found")
+	ErrInvalidJobStatus = errors.New("catalog: invalid archive job status")
+	ErrJobNotClaimed    = errors.New("catalog: archive job is not being indexed")
+)
+
+// CompleteArchiveJob records the final outcome ("completed" or "failed") of a claimed archival
+// job. Unknown statuses are rejected rather than read as success, and only a job in the
+// "indexing" state can move to a final state; repeating the same final status is a no-op.
 func (s *Store) CompleteArchiveJob(jobID, status, errMsg string) (*ArchiveJob, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if status != "completed" && status != "failed" {
+		return nil, fmt.Errorf("%w: %q (want \"completed\" or \"failed\")", ErrInvalidJobStatus, status)
+	}
 	j, ok := s.jobs[jobID]
 	if !ok {
-		return nil, fmt.Errorf("catalog: archive job %q not found", jobID)
+		return nil, fmt.Errorf("%w: %q", ErrJobNotFound, jobID)
 	}
-	if status != "completed" && status != "failed" {
-		status = "completed"
+	if j.Status == status {
+		cp := *j // a retried report of the same outcome is a no-op
+		return &cp, nil
+	}
+	if j.Status != "indexing" {
+		return nil, fmt.Errorf("%w: job %q is %s", ErrJobNotClaimed, jobID, j.Status)
 	}
 	j.Status = status
 	j.Error = errMsg
@@ -2269,7 +2327,9 @@ func (s *Store) ListInfoHashesV1() []string {
 	defer s.mu.RUnlock()
 	out := make([]string, 0, len(s.entries))
 	for _, e := range s.entries {
-		if e.HasTorrentBlob && len(e.Manifest.InfoHashV1) == 40 {
+		// Only well-formed hashes: one malformed entry would make tracker.BuildScrapeRequest
+		// reject the whole batch it lands in.
+		if e.HasTorrentBlob && isLowerHex(e.Manifest.InfoHashV1, 40) {
 			out = append(out, e.Manifest.InfoHashV1)
 		}
 	}
@@ -2578,6 +2638,12 @@ func validateAndSanitizeManifest(m *manifest.Manifest, hasTorrent bool) error {
 			}
 		}
 	}
+	if v1 := strings.ToLower(strings.TrimSpace(m.InfoHashV1)); v1 != "" {
+		if !isLowerHex(v1, 40) {
+			return errors.New("catalog: infohash_v1 must be 40 hex characters")
+		}
+		m.InfoHashV1 = v1
+	}
 	if len(m.WebSeeds) > 16 {
 		return errors.New("catalog: manifest exceeds maximum 16 webseeds")
 	}
@@ -2719,8 +2785,11 @@ func isPrivateOrReservedIP(ip net.IP) bool {
 		ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast()
 }
 
-func isHex64Lower(s string) bool {
-	if len(s) != 64 {
+func isHex64Lower(s string) bool { return isLowerHex(s, 64) }
+
+// isLowerHex reports whether s is exactly n lowercase hex characters.
+func isLowerHex(s string, n int) bool {
+	if len(s) != n {
 		return false
 	}
 	for i := 0; i < len(s); i++ {

@@ -130,7 +130,7 @@ func TestSeederSkipsUnindexedAndAdoptsVerifiedWithinBudget(t *testing.T) {
 	d, err := NewDaemon(Config{
 		PeerID:        "test-volunteer-node",
 		Region:        "eu-central",
-		CatalogAPI:    "https://seedvault.local",
+		CatalogAPI:    "http://127.0.0.1:8080", /* local catalog: unsigned test manifests are allowed */
 		DataDir:       dataDir,
 		WatchDir:      watchDir,
 		StorageBudget: 20_000_000_000, // 20GB: fits Qwen3-0.6B-FP8 (~1.08GB), skips 50GB Qwen4 and all unindexed placeholders!
@@ -236,7 +236,7 @@ func TestSeederPartialSliceAdoptionAndEndangeredSelection(t *testing.T) {
 	d, err := NewDaemon(Config{
 		PeerID:        "slice-volunteer-1",
 		Region:        "ap-east",
-		CatalogAPI:    "https://seedvault.local",
+		CatalogAPI:    "http://127.0.0.1:8080", /* local catalog: unsigned test manifests are allowed */
 		DataDir:       dataDir,
 		WatchDir:      watchDir,
 		StorageBudget: 14_000_000_000, // 14 GB budget (< 24 GB whole archive, fits exactly 2 x 6 GB slices!)
@@ -314,6 +314,21 @@ func TestSeederV01StateMigration(t *testing.T) {
 }
 
 func TestSeederSelfHealingRebalanceAndNoRemoteWipe(t *testing.T) {
+	runSelfHealingRebalance(t, false)
+}
+
+// Regression: eviction used SeederCount = max(heartbeats, tracker scrape), and tracker scrape
+// counts can be inflated by anyone announcing left=0, so a faked count got archives evicted.
+func TestSeederIgnoresTrackerOnlyReplicationForEviction(t *testing.T) {
+	runSelfHealingRebalance(t, true)
+}
+
+func runSelfHealingRebalance(t *testing.T, trackerOnly bool) {
+	t.Helper()
+	overHeartbeats := 30
+	if trackerOnly {
+		overHeartbeats = 0
+	}
 	packOver := makeTestTorrent(t, "org--over-replicated@rev1", []byte("popular-weights"))
 	packDelisted := makeTestTorrent(t, "org--delisted-sovereign@rev1", []byte("sovereign-weights"))
 	packEndangered := makeTestTorrent(t, "org--tier0-endangered@rev1", []byte("rare-tier0-weights"))
@@ -361,9 +376,11 @@ func TestSeederSelfHealingRebalanceAndNoRemoteWipe(t *testing.T) {
 				InfoHashV2:     packOver.InfoHashV2,
 				MagnetURI:      packOver.MagnetURI,
 			},
-			SeederCount:    30, // > 25 -> eligible for swap!
-			Health:         catalog.HealthImmortal,
-			HasTorrentBlob: true,
+			SeederCount:      30, // > 25 -> eligible for swap!
+			HeartbeatSeeders: overHeartbeats,
+			TrackerSeeders:   30,
+			Health:           catalog.HealthImmortal,
+			HasTorrentBlob:   true,
 		},
 	}
 
@@ -382,7 +399,7 @@ func TestSeederSelfHealingRebalanceAndNoRemoteWipe(t *testing.T) {
 
 	d, err := NewDaemon(Config{
 		PeerID:                  "rebalance-node-1",
-		CatalogAPI:              "https://seedvault.local",
+		CatalogAPI:              "http://127.0.0.1:8080", /* local catalog: unsigned test manifests are allowed */
 		DataDir:                 dataDir,
 		WatchDir:                watchDir,
 		StorageBudget:           10_000_000_000, // 10 GB total
@@ -425,6 +442,13 @@ func TestSeederSelfHealingRebalanceAndNoRemoteWipe(t *testing.T) {
 
 	if err := d.SyncOnce(context.Background()); err != nil {
 		t.Fatalf("SyncOnce failed: %v", err)
+	}
+
+	if trackerOnly {
+		if _, stillHeld := d.adopted[packOver.InfoHashV2]; !stillHeld {
+			t.Fatal("evicted an archive whose only replication evidence was a tracker scrape")
+		}
+		return
 	}
 
 	// 1. Over-replicated (30 seeders) repo must be evicted and its swarm dir cleaned!
@@ -472,7 +496,7 @@ func TestSeederVerifiedVsSyncingHeartbeat(t *testing.T) {
 	d, err := NewDaemon(Config{
 		PeerID:        "p2p-honest-node",
 		Region:        "ap-southeast",
-		CatalogAPI:    "https://seedvault.local",
+		CatalogAPI:    "http://127.0.0.1:8080", /* local catalog: unsigned test manifests are allowed */
 		DataDir:       t.TempDir(),
 		StorageBudget: 50_000_000_000,
 	})
@@ -566,9 +590,10 @@ func TestSprint1RebalanceVerifiesTargetBeforeEvictionAndWatchDirNoGhostSlices(t 
 				InfoHashV2:     packOver.InfoHashV2,
 				MagnetURI:      packOver.MagnetURI,
 			},
-			SeederCount:    40,
-			Health:         catalog.HealthImmortal,
-			HasTorrentBlob: true,
+			SeederCount:      40,
+			HeartbeatSeeders: 40,
+			Health:           catalog.HealthImmortal,
+			HasTorrentBlob:   true,
 		},
 	}
 
@@ -587,7 +612,7 @@ func TestSprint1RebalanceVerifiesTargetBeforeEvictionAndWatchDirNoGhostSlices(t 
 
 	d, err := NewDaemon(Config{
 		PeerID:                  "rebalance-safe-node",
-		CatalogAPI:              "https://seedvault.local",
+		CatalogAPI:              "http://127.0.0.1:8080", /* local catalog: unsigned test manifests are allowed */
 		DataDir:                 t.TempDir(),
 		StorageBudget:           10_000_000_000,
 		OverReplicatedThreshold: 25,
@@ -627,7 +652,7 @@ func TestSprint1RebalanceVerifiesTargetBeforeEvictionAndWatchDirNoGhostSlices(t 
 	// Pure external watch-dir mode (no embedded P2P) must NOT adopt phantom partial slices.
 	watchOnly, err := NewDaemon(Config{
 		PeerID:        "watch-only-node",
-		CatalogAPI:    "https://seedvault.local",
+		CatalogAPI:    "http://127.0.0.1:8080", /* local catalog: unsigned test manifests are allowed */
 		DataDir:       t.TempDir(),
 		WatchDir:      t.TempDir(),
 		StorageBudget: 10_000_000_000,

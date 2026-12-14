@@ -174,7 +174,7 @@ func TestEvaluateCachedSnapshotPartialAndAutoSubmitEndToEnd(t *testing.T) {
 		}
 	})
 	client := &http.Client{Transport: handlerRoundTripper(handler)}
-	apiBase := "https://seedvault.test"
+	apiBase := "http://127.0.0.1:8080" // local catalog: unsigned test manifests are allowed
 
 	// Create partial local HF snapshot (config.json + model.safetensors, missing README.md).
 	snapDir := t.TempDir()

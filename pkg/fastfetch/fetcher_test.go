@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -169,5 +170,77 @@ func TestSprint1SafeCheckRedirectAndHTTPSOnlyAuth(t *testing.T) {
 	}
 	if cdnReq.Header.Get("Authorization") != "" {
 		t.Fatal("Authorization header leaked across redirect to third-party CDN")
+	}
+}
+
+// endless is a response body that never ends and counts what was read from it.
+type endless struct{ read *atomic.Int64 }
+
+func (e endless) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = 'x'
+	}
+	e.read.Add(int64(len(p)))
+	return len(p), nil
+}
+func (endless) Close() error { return nil }
+
+// Regression: a webseed that streamed an endless body (or advertised a huge Content-Length) was
+// written to disk in full before the SHA-256 check, so one hostile mirror could fill the disk.
+func TestDownloadStopsAtExpectedSize(t *testing.T) {
+	var read atomic.Int64
+	hostile := rtFunc(func(r *http.Request) (*http.Response, error) {
+		h := http.Header{}
+		h.Set("Content-Length", strconv.FormatInt(10<<30, 10))
+		if r.Method == http.MethodHead {
+			return &http.Response{StatusCode: http.StatusOK, Header: h, Body: http.NoBody, Request: r}, nil
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: endless{&read}, Request: r}, nil
+	})
+	_, err := Download(context.Background(), Options{
+		URLs:         []string{"https://evil.example/model.safetensors"},
+		DestPath:     filepath.Join(t.TempDir(), "model.safetensors"),
+		ExpectedSize: 4096,
+		HTTPClient:   &http.Client{Transport: hostile},
+	})
+	if err == nil || !strings.Contains(err.Error(), "size mismatch") {
+		t.Fatalf("expected a size mismatch error, got %v", err)
+	}
+	if got := read.Load(); got > 4096+1+64<<10 {
+		t.Fatalf("read %d bytes from a 4096-byte file's endless body", got)
+	}
+}
+
+func TestDownloadSkipsMirrorWithWrongLength(t *testing.T) {
+	payload := bytes.Repeat([]byte("w"), 9000)
+	sum := sha256.Sum256(payload)
+	var wrongGets atomic.Int64
+	transport := rtFunc(func(r *http.Request) (*http.Response, error) {
+		body := payload
+		if r.URL.Host == "wrong.example" {
+			body = bytes.Repeat([]byte("z"), 50_000)
+			if r.Method == http.MethodGet {
+				wrongGets.Add(1)
+			}
+		}
+		h := http.Header{}
+		h.Set("Content-Length", strconv.Itoa(len(body)))
+		if r.Method == http.MethodHead {
+			return &http.Response{StatusCode: http.StatusOK, Header: h, Body: http.NoBody, Request: r}, nil
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: h, Body: io.NopCloser(bytes.NewReader(body)), Request: r}, nil
+	})
+	res, err := Download(context.Background(), Options{
+		URLs:           []string{"https://wrong.example/f", "https://good.example/f"},
+		DestPath:       filepath.Join(t.TempDir(), "f"),
+		ExpectedSHA256: hex.EncodeToString(sum[:]),
+		ExpectedSize:   int64(len(payload)),
+		HTTPClient:     &http.Client{Transport: transport},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.BytesWritten != int64(len(payload)) || wrongGets.Load() != 0 {
+		t.Fatalf("bytes=%d, GETs to the wrong-length mirror=%d", res.BytesWritten, wrongGets.Load())
 	}
 }

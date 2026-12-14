@@ -712,7 +712,10 @@ func (d *Daemon) rebalanceForEndangeredTier0(ctx context.Context, entries []cata
 			if live.Manifest.Tier == 0 {
 				evictThreshold = d.cfg.OverReplicatedThreshold * 2
 			}
-			if live.SeederCount <= evictThreshold {
+			// Evict only on heartbeat-verified replication: tracker scrape counts can be faked by
+			// announcing left=0 from many ports, which would get endangered archives dropped.
+			// A gateway that predates heartbeat_seeders reports 0 here, so nothing is evicted.
+			if live.HeartbeatSeeders <= evictThreshold {
 				continue
 			}
 			if d.cfg.MinHoldDuration > 0 && !rec.AdoptedAt.IsZero() && now.Sub(rec.AdoptedAt) < d.cfg.MinHoldDuration {
@@ -722,7 +725,7 @@ func (d *Daemon) rebalanceForEndangeredTier0(ctx context.Context, entries []cata
 				ih:      heldIH,
 				rec:     rec,
 				tier:    live.Manifest.Tier,
-				seeders: live.SeederCount,
+				seeders: live.HeartbeatSeeders,
 			})
 		}
 		if len(evictable) == 0 {

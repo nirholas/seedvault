@@ -1,6 +1,9 @@
 package catalog
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -304,5 +307,143 @@ func TestStoreCompactJSONAndDebouncedFlush(t *testing.T) {
 	}
 	if st := reloaded.Stats(); st.ActiveSeedNodes != 1 || st.MaxSwarmSeeders != 5 || st.ActiveSwarmLeechers != 9 {
 		t.Fatalf("reloaded stats mismatch: %+v", st)
+	}
+}
+
+// Regression: claiming overwrote SubmittedBy with the worker ID, and any unknown status
+// (e.g. "error") was recorded as "completed" whatever state the job was in.
+func TestArchiveJobClaimAndCompleteStateRules(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := store.SubmitArchiveJob("model", "Qwen/Qwen3-0.6B", "main", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CompleteArchiveJob(job.ID, "completed", ""); !errors.Is(err, ErrJobNotClaimed) {
+		t.Fatalf("completing an unclaimed job: got %v, want ErrJobNotClaimed", err)
+	}
+	claimed, ok := store.ClaimNextArchiveJob("worker-1")
+	if !ok {
+		t.Fatal("expected a claimable job")
+	}
+	if claimed.SubmittedBy != "alice" || claimed.ClaimedBy != "worker-1" {
+		t.Fatalf("claim must keep the submitter and record the worker, got submitted_by=%q claimed_by=%q", claimed.SubmittedBy, claimed.ClaimedBy)
+	}
+	if _, err := store.CompleteArchiveJob(job.ID, "error", "boom"); !errors.Is(err, ErrInvalidJobStatus) {
+		t.Fatalf("unknown status: got %v, want ErrInvalidJobStatus", err)
+	}
+	if _, err := store.CompleteArchiveJob("nope", "failed", ""); !errors.Is(err, ErrJobNotFound) {
+		t.Fatalf("unknown job: got %v, want ErrJobNotFound", err)
+	}
+	done, err := store.CompleteArchiveJob(job.ID, "failed", "hf 404")
+	if err != nil || done.Status != "failed" || done.Error != "hf 404" {
+		t.Fatalf("failed completion: job=%+v err=%v", done, err)
+	}
+	if again, err := store.CompleteArchiveJob(job.ID, "failed", "hf 404"); err != nil || again.Status != "failed" {
+		t.Fatalf("repeating the same outcome must be a no-op, got job=%+v err=%v", again, err)
+	}
+	if _, err := store.CompleteArchiveJob(job.ID, "completed", ""); !errors.Is(err, ErrJobNotClaimed) {
+		t.Fatalf("flipping a finished job: got %v, want ErrJobNotClaimed", err)
+	}
+}
+
+// Regression: infohash_v1 was only length-checked, so one non-hex value made
+// tracker.BuildScrapeRequest fail for every hash in its batch.
+func TestValidateAndSanitizeManifestInfoHashV1(t *testing.T) {
+	for _, tc := range []struct {
+		in, want string
+		ok       bool
+	}{
+		{"", "", true},
+		{strings.Repeat("AB", 20), strings.Repeat("ab", 20), true},
+		{strings.Repeat("zz", 20), "", false},
+		{strings.Repeat("a", 39), "", false},
+	} {
+		m := &manifest.Manifest{RepoID: "org/repo", InfoHashV1: tc.in}
+		err := validateAndSanitizeManifest(m, false)
+		if tc.ok && (err != nil || m.InfoHashV1 != tc.want) {
+			t.Errorf("infohash_v1 %q: err=%v got %q, want %q", tc.in, err, m.InfoHashV1, tc.want)
+		}
+		if !tc.ok && (err == nil || !strings.Contains(err.Error(), "infohash_v1")) {
+			t.Errorf("infohash_v1 %q: expected an infohash_v1 error, got %v", tc.in, err)
+		}
+	}
+}
+
+func snapshotLines(t *testing.T, entries []Entry) []byte {
+	t.Helper()
+	var b strings.Builder
+	for _, e := range entries {
+		raw, err := json.Marshal(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.Write(raw)
+		b.WriteByte('\n')
+	}
+	return []byte(b.String())
+}
+
+func placeholderEntry(i int) Entry {
+	return Entry{Manifest: manifest.Manifest{
+		SchemaVersion: manifest.SchemaVersion,
+		RepoID:        fmt.Sprintf("org/repo-%02d", i),
+		RepoType:      "model",
+		InfoHashV2:    fmt.Sprintf("%064x", i+1),
+	}}
+}
+
+// Regression: lines the mirror rejected were not marked as seen, so a snapshot with one valid
+// line and many rejected ones (or a truncated snapshot) made a reconciling mirror delete
+// everything else.
+func TestMirrorReconcileDoesNotMassDelete(t *testing.T) {
+	const n = 30
+	all := make([]Entry, n)
+	for i := range all {
+		all[i] = placeholderEntry(i)
+	}
+	newMirror := func() *Store {
+		st, err := NewStore(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := st.ImportSnapshotJSONLVerified(snapshotLines(t, all), nil, false, true); err != nil || got != n {
+			t.Fatalf("seed import: got %d err %v", got, err)
+		}
+		return st
+	}
+
+	// 1. Upstream still lists every entry, but all except one fail validation here.
+	st := newMirror()
+	broken := make([]Entry, n)
+	copy(broken, all)
+	for i := 1; i < n; i++ {
+		broken[i].Manifest.WebSeeds = []string{"http://insecure.example/x"}
+	}
+	if _, err := st.ImportSnapshotJSONLVerified(snapshotLines(t, broken), nil, false, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.Stats().TotalRepos; got != n {
+		t.Fatalf("rejected-but-listed entries were deleted: %d of %d left", got, n)
+	}
+
+	// 2. A truncated snapshot that drops 29 of 30 entries trips the mass-removal guard.
+	st = newMirror()
+	if _, err := st.ImportSnapshotJSONLVerified(snapshotLines(t, all[:1]), nil, false, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.Stats().TotalRepos; got != n || st.LastRefusedRemovals() != n-1 {
+		t.Fatalf("mass removal applied: %d left, refused=%d", got, st.LastRefusedRemovals())
+	}
+
+	// 3. An ordinary takedown of a few entries still goes through.
+	st = newMirror()
+	if _, err := st.ImportSnapshotJSONLVerified(snapshotLines(t, all[3:]), nil, false, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.Stats().TotalRepos; got != n-3 || st.LastRefusedRemovals() != 0 {
+		t.Fatalf("small takedown: %d left (want %d), refused=%d", got, n-3, st.LastRefusedRemovals())
 	}
 }

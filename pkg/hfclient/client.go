@@ -5,6 +5,7 @@ package hfclient
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -78,7 +79,33 @@ type RepoMeta struct {
 	CardData struct {
 		License any `json:"license"`
 	} `json:"cardData"`
+	Private bool `json:"private"`
+	Gated   any  `json:"gated"` // false, or "auto" / "manual" for gated repos
 }
+
+// Restricted reports whether the repo is private or gated: readable with a token, but not
+// something a public archive should republish on behalf of an anonymous requester.
+func (m *RepoMeta) Restricted() bool {
+	if m == nil {
+		return false
+	}
+	if m.Private {
+		return true
+	}
+	switch g := m.Gated.(type) {
+	case nil:
+		return false
+	case bool:
+		return g
+	case string:
+		return g != "" && g != "false"
+	default:
+		return true
+	}
+}
+
+// ErrRestrictedRepo is returned when IndexOptions.PublicOnly is set and the repo is private or gated.
+var ErrRestrictedRepo = errors.New("hfclient: repo is private or gated; refusing to index it for the public catalog")
 
 // TreeEntry represents one file in a Hugging Face repository commit tree.
 type TreeEntry struct {
@@ -234,6 +261,7 @@ type IndexOptions struct {
 	MaxTotalSize        int64    // optional safety cap in bytes (0 = unlimited)
 	MaxFiles            int      // optional safety cap on file count (0 = unlimited)
 	WebSeedGateway      string   // e.g. "https://seedvault.example" for BEP-19 multi-file 302 WebSeed redirect
+	PublicOnly          bool     // refuse private or gated repos (ErrRestrictedRepo), e.g. for jobs anyone can submit
 	ExtraSeeds          []string
 	OnPartitionStart    func(partIdx, partTotal int, subsetName string, fileCount int, totalBytes int64)
 	OnPartitionComplete func(res *IndexResult) error
@@ -384,6 +412,9 @@ func (c *Client) StreamIndexPartitions(ctx context.Context, opts IndexOptions) (
 	meta, err := c.FetchRepoMeta(ctx, repoType, opts.RepoID)
 	if err != nil {
 		return nil, err
+	}
+	if opts.PublicOnly && meta.Restricted() {
+		return nil, fmt.Errorf("%w: %s", ErrRestrictedRepo, opts.RepoID)
 	}
 	rev := opts.Revision
 	if rev == "" || rev == "main" {

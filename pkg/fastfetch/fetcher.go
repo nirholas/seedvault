@@ -41,6 +41,10 @@ type Options struct {
 	URLs           []string // Ordered or redundant WebSeed URLs (HF, Cloudflare R2, university mirrors)
 	DestPath       string
 	ExpectedSHA256 string // Optional hex SHA-256; if set, mismatches fail and delete the temp file
+	// ExpectedSize, when > 0, is the file's exact length from a verified manifest. Mirrors that
+	// advertise another length are skipped, and no response may write more than this many
+	// bytes, so a hostile webseed cannot fill the disk before the SHA-256 check runs.
+	ExpectedSize   int64
 	Concurrency    int    // Default 16
 	ChunkSize      int64  // Default 8 MiB
 	RangeThreshold int64  // Default 8 MiB
@@ -156,6 +160,9 @@ func Download(ctx context.Context, opts Options) (*Result, error) {
 	var best *probeInfo
 	for i := range probes {
 		p := &probes[i]
+		if opts.ExpectedSize > 0 && p.contentLength != opts.ExpectedSize {
+			continue // wrong length: a stale or hostile mirror; never split ranges across it
+		}
 		healthyURLs = append(healthyURLs, p.url)
 		if best == nil || (p.acceptRanges && !best.acceptRanges) || (p.acceptRanges == best.acceptRanges && p.latency < best.latency) {
 			best = p
@@ -415,11 +422,19 @@ func downloadSingleStream(ctx context.Context, client *http.Client, urls []strin
 			return 0, "", "", err
 		}
 		h := sha256.New()
-		n, copyErr := io.Copy(io.MultiWriter(f, h), resp.Body)
+		var body io.Reader = resp.Body
+		if opts.ExpectedSize > 0 {
+			body = io.LimitReader(resp.Body, opts.ExpectedSize+1)
+		}
+		n, copyErr := io.Copy(io.MultiWriter(f, h), body)
 		closeErr := f.Close()
 		resp.Body.Close()
 		if copyErr != nil || closeErr != nil {
 			lastErr = fmt.Errorf("stream error: %v %v", copyErr, closeErr)
+			continue
+		}
+		if opts.ExpectedSize > 0 && n != opts.ExpectedSize {
+			lastErr = fmt.Errorf("size mismatch from %s: got %d bytes (or more), want %d", u, n, opts.ExpectedSize)
 			continue
 		}
 		return n, hex.EncodeToString(h.Sum(nil)), u, nil

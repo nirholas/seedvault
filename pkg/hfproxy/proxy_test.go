@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/nirholas/seedvault/pkg/catalog"
@@ -280,5 +281,58 @@ func TestSprint1ProxySymlinkTraversalAndCacheInvalidation(t *testing.T) {
 	}
 	if !isHFTargetHost("https://huggingface.co/api/models/x") {
 		t.Fatal("isHFTargetHost should accept https://huggingface.co")
+	}
+}
+
+// Regression: the loopback proxy answered any Host header, so a DNS-rebinding page could read it
+// same-origin, including private or gated repos fetched with the user's HF_TOKEN.
+func TestLoopbackHostsOnlyRejectsRebindingHosts(t *testing.T) {
+	srv, err := NewServer("http://127.0.0.1:1", t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.LoopbackHostsOnly = true
+	h := srv.Handler()
+	for host, want := range map[string]int{
+		"127.0.0.1:8081":        http.StatusOK,
+		"localhost:8081":        http.StatusOK,
+		"[::1]:8081":            http.StatusOK,
+		"attacker.example:8081": http.StatusMisdirectedRequest,
+		"localhost.evil.tld":    http.StatusMisdirectedRequest,
+		"192.168.1.10:8081":     http.StatusMisdirectedRequest,
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+		req.Host = host
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Errorf("Host %q: got %d, want %d", host, rec.Code, want)
+		}
+	}
+	for addr, want := range map[string]bool{"127.0.0.1:8081": true, "localhost:8081": true, "[::1]:8081": true, ":8081": false, "0.0.0.0:8081": false} {
+		if got := IsLoopbackHost(addr); got != want {
+			t.Errorf("IsLoopbackHost(%q) = %v, want %v", addr, got, want)
+		}
+	}
+}
+
+// Regression: the archived manifest (revision X) was applied to /resolve/<Y>/..., so valid
+// rev-Y cache entries were deleted and fetches failed the SHA check.
+func TestRevisionMatchesManifest(t *testing.T) {
+	x := "0123456789abcdef0123456789abcdef01234567"
+	y := "fedcba9876543210fedcba9876543210fedcba98"
+	for _, tc := range []struct {
+		req  string
+		want bool
+	}{
+		{"main", true},
+		{"v1.0", true},
+		{x, true},
+		{strings.ToUpper(x), true},
+		{y, false},
+	} {
+		if got := revisionMatchesManifest(tc.req, x); got != tc.want {
+			t.Errorf("revisionMatchesManifest(%q) = %v, want %v", tc.req, got, tc.want)
+		}
 	}
 }

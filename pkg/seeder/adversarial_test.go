@@ -39,8 +39,10 @@ func TestAdversarialSeederRejectsPoisonedTorrentBlob(t *testing.T) {
 	dataDir := t.TempDir()
 	watchDir := filepath.Join(dataDir, "watch")
 	d, err := NewDaemon(Config{
-		PeerID:            "test-seeder",
-		CatalogAPI:        "https://rogue-mirror.test",
+		PeerID: "test-seeder",
+		// Loopback catalog, so the unsigned test manifest passes the witness step and the
+		// infohash check on the served .torrent is what gets exercised.
+		CatalogAPI:        "http://127.0.0.1:1",
 		DataDir:           dataDir,
 		WatchDir:          watchDir,
 		StorageBudget:     100_000_000,
@@ -76,6 +78,32 @@ func TestAdversarialSeederRejectsPoisonedTorrentBlob(t *testing.T) {
 	err = d.adoptEntry(context.Background(), entry, nil)
 	if err == nil || !strings.Contains(err.Error(), "rejected poisoned .torrent") {
 		t.Fatalf("expected poisoned torrent rejection, got err=%v", err)
+	}
+
+	// A remote rogue mirror never gets that far: its unsigned manifest fails the pinned
+	// witness check before any .torrent is fetched.
+	remote, err := NewDaemon(Config{
+		PeerID:        "test-seeder-remote",
+		CatalogAPI:    "https://rogue-mirror.test",
+		DataDir:       t.TempDir(),
+		StorageBudget: 100_000_000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer remote.Close()
+	fetched := false
+	remote.httpClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		fetched = true
+		rec := httptest.NewRecorder()
+		_, _ = rec.Write(packB.TorrentBytes)
+		return rec.Result(), nil
+	})}
+	if err := remote.adoptEntry(context.Background(), entry, nil); err == nil || !strings.Contains(err.Error(), "unverified manifest") {
+		t.Fatalf("expected remote unsigned manifest rejection, got err=%v", err)
+	}
+	if fetched {
+		t.Fatal("fetched a .torrent for a manifest that failed the witness check")
 	}
 
 	// Neither torrents/ nor watch/ may contain the poisoned file!

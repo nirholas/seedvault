@@ -539,6 +539,7 @@ func cmdPull(args []string) error {
 			URLs:           pf.urls,
 			DestPath:       dest,
 			ExpectedSHA256: pf.sha256,
+			ExpectedSize:   pf.size,
 			Concurrency:    *concurrency,
 			AuthToken:      *token,
 		})
@@ -1928,6 +1929,9 @@ func cmdServe(args []string) error {
 	}
 	srv.Concurrency = *concurrency
 	srv.AuthToken = *hfToken
+	// On a loopback listener only loopback Host headers are legitimate; anything else is a
+	// DNS-rebinding page trying to read the proxy (and HF_TOKEN-backed repos) cross-origin.
+	srv.LoopbackHostsOnly = hfproxy.IsLoopbackHost(*addr)
 	if strings.TrimSpace(*trustedWitnesses) != "" {
 		parsedKeys, parseErr := manifest.ParseTrustedWitnessKeysStrict(*trustedWitnesses)
 		if parseErr != nil {

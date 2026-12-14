@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -40,16 +41,20 @@ type P2PTorrentFetcher interface {
 // Server serves Hugging Face Hub compatible endpoints backed by local verified cache,
 // native BitTorrent P2P swarm, and parallel multi-range WebSeed acceleration.
 type Server struct {
-	CatalogAPI       string // e.g. "http://127.0.0.1:8080" or "https://seedvault.example"
-	CacheDir         string
-	UpstreamHF       string
-	AuthToken        string // Optional HF_TOKEN (sent strictly to huggingface.co only)
-	Concurrency      int
-	HTTPClient       *http.Client
-	LocalStore       *catalog.Store
-	P2P              P2PFileFetcher  // Optional embedded BitTorrent P2P engine
-	TrustedWitnesses map[string]bool // Optional explicit Ed25519 witness key set (hex)
-	AllowUnverified  bool            // Set true to bypass Ed25519 witness verification on remote catalogs
+	CatalogAPI  string // e.g. "http://127.0.0.1:8080" or "https://seedvault.example"
+	CacheDir    string
+	UpstreamHF  string
+	AuthToken   string // Optional HF_TOKEN (sent strictly to huggingface.co only)
+	Concurrency int
+	HTTPClient  *http.Client
+	LocalStore  *catalog.Store
+	P2P         P2PFileFetcher // Optional embedded BitTorrent P2P engine
+	// LoopbackHostsOnly rejects requests whose Host header is not localhost, 127.0.0.0/8 or ::1.
+	// Set it when the proxy listens on loopback: it stops DNS-rebinding pages from reading the
+	// proxy (and, through it, anything AuthToken can reach on huggingface.co).
+	LoopbackHostsOnly bool
+	TrustedWitnesses  map[string]bool // Optional explicit Ed25519 witness key set (hex)
+	AllowUnverified   bool            // Set true to bypass Ed25519 witness verification on remote catalogs
 }
 
 // NewServer constructs a high-speed drop-in HF_ENDPOINT compatibility proxy.
@@ -95,7 +100,31 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/models/", s.handleRepoMeta("model"))
 	mux.HandleFunc("/api/datasets/", s.handleRepoMeta("dataset"))
 	mux.HandleFunc("/", s.handleResolve)
-	return mux
+	if !s.LoopbackHostsOnly {
+		return mux
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !IsLoopbackHost(r.Host) {
+			http.Error(w, "seedvault proxy: Host must be localhost, 127.0.0.1 or [::1]", http.StatusMisdirectedRequest)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+// IsLoopbackHost reports whether hostport (a Host header or listen address, with or without a
+// port) names this machine: localhost, *.localhost, 127.0.0.0/8 or ::1.
+func IsLoopbackHost(hostport string) bool {
+	host := strings.TrimSpace(hostport)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.ToLower(strings.TrimSuffix(strings.Trim(host, "[]"), "."))
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func (s *Server) handleRepoMeta(repoType string) http.HandlerFunc {
@@ -218,6 +247,11 @@ func (s *Server) handleResolve(w http.ResponseWriter, r *http.Request) {
 	var matchedFile *manifest.FileEntry
 	var candidates []string
 	entry, hasEntry := s.lookupEntry(r.Context(), repoType, repoID)
+	if hasEntry && !revisionMatchesManifest(rev, entry.Manifest.Revision) {
+		// A pinned commit other than the archived one: its files may differ, so the archived
+		// manifest's sizes and hashes must not be applied to it. Behave as an uncatalogued repo.
+		hasEntry = false
+	}
 	if hasEntry {
 		for i := range entry.Manifest.Files {
 			if entry.Manifest.Files[i].Path == filePath {
@@ -287,10 +321,15 @@ func (s *Server) handleResolve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 3. Parallel multi-range HTTP/WebSeed accelerated fetch with mandatory SHA-256 verification.
+	var expectedSize int64
+	if matchedFile != nil {
+		expectedSize = matchedFile.SizeBytes
+	}
 	res, err := fastfetch.Download(r.Context(), fastfetch.Options{
 		URLs:           candidates,
 		DestPath:       cachePath,
 		ExpectedSHA256: expectedSHA,
+		ExpectedSize:   expectedSize,
 		Concurrency:    s.Concurrency,
 		AuthToken:      s.AuthToken,
 		HTTPClient:     s.HTTPClient,
@@ -621,4 +660,21 @@ func (s *Server) localFilePath(repoType, repoID, rev, filePath string) (string, 
 		}
 	}
 	return target, nil
+}
+
+// revisionMatchesManifest reports whether a requested revision may be served from a manifest
+// archived at manifestRev. A branch or tag name (e.g. "main") follows the catalog's archived
+// commit; a full 40-hex commit SHA must be that exact commit.
+func revisionMatchesManifest(requested, manifestRev string) bool {
+	req := strings.ToLower(strings.TrimSpace(requested))
+	if len(req) != 40 {
+		return true
+	}
+	for i := 0; i < len(req); i++ {
+		c := req[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return true
+		}
+	}
+	return strings.EqualFold(req, strings.TrimSpace(manifestRev))
 }

@@ -131,6 +131,9 @@ func (w *Worker) RunOnce(ctx context.Context) (bool, error) {
 		MaxTotalSize:   maxBytes,
 		MaxFiles:       DefaultMaxWorkerFiles,
 		WebSeedGateway: w.cfg.WebSeedGateway,
+		// Anyone can submit a job, and the worker may hold an HF token: never republish a
+		// private or gated repo the token happens to be able to read.
+		PublicOnly: true,
 		OnFileStart: func(path string, size int64, idx, total int) {
 			log.Printf("[seedvault-worker] job #%s [%d/%d] streaming %s (%d bytes)", job.ID, idx, total, path, size)
 		},

@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"strings"
@@ -104,12 +105,30 @@ func IsOfficialGatewayURL(apiURL string) bool {
 	return host == "seedvault.example" || strings.HasSuffix(host, ".seedvault.example") || (DefaultTorOnionHost != "" && host == DefaultTorOnionHost)
 }
 
+// IsLoopbackGatewayURL reports whether apiURL points at this machine (localhost, 127.0.0.0/8 or ::1):
+// a catalog the user runs themselves, typically `make run-api` during development.
+func IsLoopbackGatewayURL(apiURL string) bool {
+	u, err := url.Parse(strings.TrimSpace(apiURL))
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
 // ResolveTrustedWitnessKeys returns the active trusted witness key set and whether strict
 // Ed25519 witness enforcement should apply for catalogAPI.
 // Precedence:
 //  1. Explicit flagOrEnvCSV (or SEEDVAULT_TRUSTED_WITNESSES env var) -> enforce with those keys.
-//  2. Official seedvault.example / *.seedvault.example gateway -> enforce with DefaultTrustedWitnessKeys.
-//  3. Custom/localhost private gateway with no explicit keys -> no forced pin (preserves self-hosted compatibility).
+//  2. A catalog on this machine (loopback) with no explicit keys -> no forced pin, so a local
+//     development catalog with unsigned manifests keeps working.
+//  3. Every other gateway, official or not -> enforce with DefaultTrustedWitnessKeys. A remote
+//     catalog signed by another witness needs SEEDVAULT_TRUSTED_WITNESSES; it is never trusted
+//     silently, because SEEDVAULT_API is how every real deployment is reached.
 func ResolveTrustedWitnessKeys(catalogAPI, flagOrEnvCSV string) (map[string]bool, bool) {
 	raw := strings.TrimSpace(flagOrEnvCSV)
 	if raw == "" {
@@ -119,10 +138,10 @@ func ResolveTrustedWitnessKeys(catalogAPI, flagOrEnvCSV string) (map[string]bool
 		keys := ParseTrustedWitnessKeys(raw)
 		return keys, true
 	}
-	if IsOfficialGatewayURL(catalogAPI) {
-		return DefaultTrustedWitnessSet(), true
+	if IsLoopbackGatewayURL(catalogAPI) && !IsOfficialGatewayURL(catalogAPI) {
+		return nil, false
 	}
-	return nil, false
+	return DefaultTrustedWitnessSet(), true
 }
 
 // VerifyTrustedWitness checks that at least one canonical, non-small-order Ed25519 attestation

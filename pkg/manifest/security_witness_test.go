@@ -131,6 +131,23 @@ func TestResolveTrustedWitnessKeys(t *testing.T) {
 		t.Fatalf("expected localhost custom gateway without explicit pins to stay unforced, got enforce=%v", enforce)
 	}
 
+	// Regression: a remote gateway that is not seedvault.example (every real deployment, reached
+	// through SEEDVAULT_API) used to skip witness checks silently. It must enforce the pinned keys.
+	for _, remote := range []string{"https://catalog.other.tld", "http://203.0.113.7:8080", "https://seedvault.example.evil.tld"} {
+		keys, enforce = ResolveTrustedWitnessKeys(remote, "")
+		if !enforce || len(keys) != len(DefaultTrustedWitnessKeys) {
+			t.Fatalf("expected remote custom gateway %s to enforce %d default pins, got enforce=%v len=%d", remote, len(DefaultTrustedWitnessKeys), enforce, len(keys))
+		}
+	}
+	for _, local := range []string{"http://localhost:8080", "http://[::1]:8080", "http://127.0.0.2"} {
+		if _, enforce = ResolveTrustedWitnessKeys(local, ""); enforce {
+			t.Fatalf("expected loopback gateway %s without explicit pins to stay unforced", local)
+		}
+	}
+	if IsLoopbackGatewayURL("https://localhost.evil.tld") {
+		t.Fatal("a public host that merely starts with localhost must not count as loopback")
+	}
+
 	pub, _, _ := GenerateKeypair()
 	keys, enforce = ResolveTrustedWitnessKeys("http://127.0.0.1:8080", hex.EncodeToString(pub))
 	if !enforce || !keys[hex.EncodeToString(pub)] {

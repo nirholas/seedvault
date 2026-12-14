@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -123,7 +124,7 @@ func main() {
 	if isMirror {
 		mirrorWitnesses := cfg.trustedWitnesses
 		enforceMirrorWitness := len(mirrorWitnesses) > 0
-		if !enforceMirrorWitness && manifest.IsOfficialGatewayURL(*upstreamMirror) {
+		if !enforceMirrorWitness && !manifest.IsLoopbackGatewayURL(*upstreamMirror) {
 			mirrorWitnesses = manifest.DefaultTrustedWitnessSet()
 			enforceMirrorWitness = true
 		}
@@ -524,7 +525,8 @@ func buildRouter(store *catalog.Store, webDir string, cfg apiConfig) http.Handle
 			}
 			deleted, err := store.Delete(repoType, repoID, subset)
 			if err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error())
+				log.Printf("[seedvault-api] delete %s/%s: %v", repoType, repoID, err)
+				writeError(w, http.StatusInternalServerError, "could not delete entry")
 				return
 			}
 			if !deleted {
@@ -684,8 +686,19 @@ func buildRouter(store *catalog.Store, webDir string, cfg apiConfig) http.Handle
 			return
 		}
 		job, err := store.CompleteArchiveJob(jobID, req.Status, req.Error)
-		if err != nil {
-			writeError(w, http.StatusNotFound, err.Error())
+		switch {
+		case errors.Is(err, catalog.ErrInvalidJobStatus):
+			writeError(w, http.StatusBadRequest, `status must be "completed" or "failed"`)
+			return
+		case errors.Is(err, catalog.ErrJobNotClaimed):
+			writeError(w, http.StatusConflict, "job is not being indexed")
+			return
+		case errors.Is(err, catalog.ErrJobNotFound):
+			writeError(w, http.StatusNotFound, "archive job not found")
+			return
+		case err != nil:
+			log.Printf("[seedvault-api] complete job %q: %v", jobID, err)
+			writeError(w, http.StatusInternalServerError, "could not record job status")
 			return
 		}
 		writeJSON(w, http.StatusOK, job)
@@ -739,7 +752,8 @@ func buildRouter(store *catalog.Store, webDir string, cfg apiConfig) http.Handle
 		}
 		data, err := store.ExportSnapshotJSONL()
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			log.Printf("[seedvault-api] snapshot export: %v", err)
+			writeError(w, http.StatusInternalServerError, "could not export snapshot")
 			return
 		}
 		sum := sha256.Sum256(data)
@@ -1294,6 +1308,9 @@ func syncMirrorOnceVerified(ctx context.Context, client *http.Client, store *cat
 	imported, err := store.ImportSnapshotJSONLVerified(raw, trustedWitnesses, enforceWitness, reconcileRemovals)
 	if err != nil {
 		return 0, 0, err
+	}
+	if refused := store.LastRefusedRemovals(); refused > 0 {
+		log.Printf("[seedvault-api] mirror sync: upstream snapshot would remove %d entries at once; kept them all (mass-removal guard)", refused)
 	}
 
 	// Fetch and cryptographically verify any missing .torrent blobs so this mirror can
