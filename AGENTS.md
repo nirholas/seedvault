@@ -16,7 +16,10 @@ Language: Go (module `github.com/nirholas/seedvault`, Go version in `go.mod`). P
 
 ## Commands
 
+Set `CGO_ENABLED=0` first. Without it, `go build`/`go test` compile anacrolix's SQLite storage from C, which takes many minutes on a small machine; `make build` already sets it. `-race` needs CGO, so run it only where gcc is available.
+
 ```bash
+export CGO_ENABLED=0
 make build                                 # static binaries in ./bin
 go vet ./...
 go test -count=1 ./...                     # CI also runs -race
@@ -55,7 +58,7 @@ make run-api                               # local catalog on :8080, seeded from
 ## Rules
 
 - **Never change packing output.** `torrentpack`, `bencode` and anything that feeds piece layout or file ordering decide the infohash. A change forks every swarm, and that includes the swarms shared with OpenFace. If the packing spec has to change, it needs a new protocol version and a note in `spec/CANONICAL_PACKING.md`.
-- **Never weaken verification.** Witness checks fail closed. Don't add fallbacks that accept unsigned or unpinned manifests by default; `--allow-unverified` is the only opt-out and it must stay loud.
+- **Never weaken verification.** Witness checks fail closed. `manifest.ResolveTrustedWitnessKeys` enforces the pinned keys for every gateway except one on loopback (a local dev catalog). Don't add fallbacks that accept unsigned or unpinned manifests by default; `--allow-unverified` is the only opt-out and it must stay loud.
 - **Never commit keys.** Witness private keys live outside the repo. `.env` is gitignored; use `.env.example` for new settings.
 - **Domains:** `seedvault.example` is a deliberate unresolvable placeholder until the project has a domain. Everything reads `SEEDVAULT_API`; don't hard-code a real host.
 - **Protocol namespaces** (`sv1:` DHT salt, `seedvault-witness-v2`, `seedvault.manifest.v1`) are wire formats. Don't rename them.

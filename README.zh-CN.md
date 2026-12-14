@@ -10,6 +10,11 @@
 
 Seedvault 采用 Apache-2.0 许可证，包含归档协议、命令行工具（CLI）、具备自愈能力的 BitTorrent v2 做种网络，以及可直接接入的 `HF_ENDPOINT` 代理。即使中心化平台离线、移除仓库或被要求下架内容，用户也能长期验证和下载开放权重模型与数据集。
 
+> [!IMPORTANT]
+> **状态：早期预发布。** 目前还没有公共目录，也没有打过版本标签。
+> - `seedvault.example` 是刻意设置的占位域名，永远无法解析。需要读取目录的命令（`pull`、`search`、`find`、`resolve`、`serve`）必须把 `SEEDVAULT_API` 指向一个目录：可以用 `make run-api` 在本机运行，然后设置 `SEEDVAULT_API=http://127.0.0.1:8080`。`pack` 和 `verify` 不需要任何目录。
+> - 安装脚本、Release 下载和 `npx @nirholas/seedvault-mcp` 启动器要等 `v0.1.1` 打标签后才能使用。在此之前请从源码安装：`CGO_ENABLED=0 go install github.com/nirholas/seedvault/cmd/seedvault@main`。
+
 ---
 
 ## 核心架构与功能
@@ -125,7 +130,7 @@ seedvault seed-hf-cache --seed
 
 Seedvault 的设计目标是让你安全地替代 `hf download`，无需依赖任何单个镜像或网站的可信度：
 
-- **客户端固定 Ed25519 见证者公钥（验证失败即拒绝）：** 访问 `seedvault.example`、`*.seedvault.example` 和官方 Tor `.onion` 镜像时，`seedvault pull`、`seedvault cross-seed`、`seedvault search`、`seedvault resolve` 和 `seedvault-seeder` 均固定使用 Seedvault 官方见证者公钥。下载数据前就会拒绝遭篡改的清单、被调换的仓库或不可信的 `.torrent`。可用 `--trusted-witnesses <hex,...>` 或 `SEEDVAULT_TRUSTED_WITNESSES` 指定其他公钥，或显式传入 `--allow-unverified` 跳过验证。自定义网关和 localhost 默认不固定公钥，除非提供 `--trusted-witnesses`。
+- **客户端固定 Ed25519 见证者公钥（验证失败即拒绝）：** 访问任何目录（官方、镜像、Tor `.onion` 或自建，本机目录除外）时，`seedvault pull`、`seedvault cross-seed`、`seedvault search`、`seedvault resolve` 和 `seedvault-seeder` 均固定使用 Seedvault 官方见证者公钥。下载数据前就会拒绝遭篡改的清单、被调换的仓库或不可信的 `.torrent`。可用 `--trusted-witnesses <hex,...>` 或 `SEEDVAULT_TRUSTED_WITNESSES` 指定其他公钥，或显式传入 `--allow-unverified` 跳过验证。只有运行在本机上的目录（如 `localhost`、`127.0.0.1`）默认不固定公钥；其他所有网关（官方、镜像或自建）都会强制校验固定公钥，除非提供 `--trusted-witnesses`。
 - **严格的 Ed25519 校验与 v2 证明绑定：** 所有见证验证都会拒绝非规范的点编码、全部 8 个小阶扭点和格式错误的 `R` 分量。采用域分离的 v2 证明（`signature_v2_hex`）通过签名绑定 `witness_id`、`signed_at` 和 `CanonicalDigest()`。对于旧版 v1 证明，界面显示预先固定的见证者标签，不信任未经签名的标签字段。
 - **在线核验上游（`--verify-hf`）：** 当上游可访问时，运行 `seedvault pull --verify-hf <repo>`，直接对照 `huggingface.co` 核验清单中的提交 SHA 和每个 LFS 文件的 SHA-256。
 - **`trust_remote_code`（`.py`）与 Pickle 权重安全审计：** 每份清单都会检查 Pickle 权重格式（`.pkl`、`.pt`、`.pth`、`.bin`、`.ckpt`、`.joblib`）和自定义 Python 可执行文件（`.py`、`.pyc`、`.pyo`）。网页、CLI（`[SECURITY WARNING]`），甚至精简的 BEP-44 DHT 指针（`sc` 位掩码）都会标记风险。

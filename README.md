@@ -8,6 +8,11 @@ Full Release History: **[CHANGELOG.md](CHANGELOG.md)** · Operator Guide: **[doc
 
 Seedvault is an Apache-2.0-licensed archival protocol, CLI, self-healing BitTorrent v2 seeder network, and drop-in `HF_ENDPOINT` proxy built to guarantee that open-weight models and datasets remain permanently verifiable and downloadable—even if centralized hubs go offline, delist repositories, or face takedowns.
 
+> [!IMPORTANT]
+> **Status: early, pre-release.** There is no public catalog and no tagged release yet.
+> - `seedvault.example` is a deliberate placeholder that never resolves. Commands that read a catalog (`pull`, `search`, `find`, `resolve`, `serve`) need `SEEDVAULT_API` pointing at a catalog: run your own with `make run-api` (see [Run a local catalog](#run-a-local-catalog-in-2-minutes)). `pack` and `verify` work with no catalog at all.
+> - The install script, release downloads and the `npx @nirholas/seedvault-mcp` launcher start working once `v0.1.1` is tagged. Until then, [install from source](#install-from-source).
+
 ---
 
 ## Core Architecture & Features
@@ -25,6 +30,30 @@ Seedvault is an Apache-2.0-licensed archival protocol, CLI, self-healing BitTorr
 ---
 
 ## Install the CLI
+
+### Install from source
+
+Works today. Needs Go (the version in [`go.mod`](go.mod)):
+
+```bash
+CGO_ENABLED=0 go install github.com/nirholas/seedvault/cmd/seedvault@main
+seedvault --version
+```
+
+Or clone and run `make build` for all three binaries in `./bin`.
+
+### Run a local catalog in 2 minutes
+
+```bash
+git clone https://github.com/nirholas/seedvault.git && cd seedvault
+make run-api                              # catalog + web UI on http://127.0.0.1:8080, seeded with the Tier-0 list
+export SEEDVAULT_API=http://127.0.0.1:8080
+seedvault search qwen
+```
+
+A catalog on `localhost` is trusted without witness signatures so local development works. Any other catalog has to serve manifests signed by a pinned witness key, or by keys you pass with `SEEDVAULT_TRUSTED_WITNESSES`.
+
+### Install a release (after the first tag)
 
 ```bash
 curl -fsSL https://seedvault.example/install.sh | sh
@@ -123,7 +152,7 @@ seedvault seed-hf-cache --seed
 
 Seedvault is designed so you can safely replace `hf download` without trusting a single mirror or web host:
 
-- **Client-Side Ed25519 Witness Pinning (Fail-Closed):** `seedvault pull`, `seedvault cross-seed`, `seedvault search`, `seedvault resolve`, and `seedvault-seeder` pin Seedvault's official Ed25519 witness public keys for `seedvault.example`, `*.seedvault.example`, and the official Tor `.onion` mirror. Any tampered manifest, repo-swap attempt, or untrusted `.torrent` is rejected before downloading a single byte. Override with `--trusted-witnesses <hex,...>` / `SEEDVAULT_TRUSTED_WITNESSES`, or bypass explicitly with `--allow-unverified` (custom/localhost gateways default to non-pinned unless `--trusted-witnesses` is supplied).
+- **Client-Side Ed25519 Witness Pinning (Fail-Closed):** `seedvault pull`, `seedvault cross-seed`, `seedvault search`, `seedvault resolve`, and `seedvault-seeder` pin Seedvault's official Ed25519 witness public keys for every catalog they talk to (official, mirror, Tor `.onion` or self-hosted), except one running on this machine. Any tampered manifest, repo-swap attempt, or untrusted `.torrent` is rejected before downloading a single byte. Override with `--trusted-witnesses <hex,...>` / `SEEDVAULT_TRUSTED_WITNESSES`, or bypass explicitly with `--allow-unverified` (only a catalog on this machine, such as `localhost` or `127.0.0.1`, is unpinned by default; every other gateway, official or self-hosted, enforces the pinned keys unless `--trusted-witnesses` is supplied).
 - **Strict Ed25519 Cryptography & v2 Attestation Binding:** All witness verification rejects non-canonical point encodings, all 8 small-order torsion points, and malformed `R` components. Domain-separated v2 attestations (`signature_v2_hex`) cryptographically bind `witness_id`, `signed_at`, and `CanonicalDigest()`, while legacy v1 attestations display pinned witness labels rather than trusting unsigned label fields.
 - **Live Upstream Cross-Check (`--verify-hf`):** Pass `seedvault pull --verify-hf <repo>` to cross-check the manifest's commit SHA and every LFS file's SHA-256 directly against `huggingface.co` while upstream is reachable.
 - **`trust_remote_code` (`.py`) & Pickle Weight Safety Audits:** Every manifest audits files for both Pickle weight formats (`.pkl`, `.pt`, `.pth`, `.bin`, `.ckpt`, `.joblib`) and custom Python execution files (`.py`, `.pyc`, `.pyo`). Warning badges appear in the Web UI, CLI (`[SECURITY WARNING]`), and even compact BEP-44 DHT pointers (`sc` bitmask).
@@ -235,6 +264,8 @@ cp .env.example .env
 # Edit .env with your witness keys, publish token, and SEEDVAULT_DHT_REPUBLISH=true
 docker compose up -d --build
 ```
+
+Clients of your catalog enforce witness signatures. If it signs manifests with your own witness key rather than Seedvault's pinned one, give clients its public key: `export SEEDVAULT_TRUSTED_WITNESSES=<hex public key>` (or `--trusted-witnesses`). Without it they refuse your manifests, by design.
 
 ---
 
@@ -386,11 +417,13 @@ seedvault/
 
 ## Local Development & Testing
 
-Requires **Go 1.27+** (zero CGO dependencies):
+Requires **Go 1.27+**. Release binaries are pure Go; set `CGO_ENABLED=0` locally too, or the BitTorrent library's optional SQLite storage is compiled from C, which is slow and needs gcc:
 
 ```bash
+export CGO_ENABLED=0
 go vet ./...
-go test -race -count=1 ./...
+go test -count=1 ./...          # add -race (needs CGO_ENABLED=1 and gcc) for the race detector, as CI does
+go test -short ./...            # skips the slow end-to-end tests
 make build
 ```
 

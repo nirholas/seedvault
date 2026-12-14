@@ -19,7 +19,7 @@ Seedvault keeps open-weight models and datasets downloadable and verifiable fore
 | `seedvault_seed_status` | See what the local background seeder is sharing. |
 | `seedvault_version` | Check the installed CLI version. |
 
-If the MCP server is not connected, run the same commands with the `seedvault` CLI (`seedvault search --json ...`). To install it: `curl -fsSL https://raw.githubusercontent.com/nirholas/seedvault/main/web/install.sh | sh`, or `go install github.com/nirholas/seedvault/cmd/seedvault@latest`.
+If the MCP server is not connected, run the same commands with the `seedvault` CLI (`seedvault search --json ...`). To install it: `CGO_ENABLED=0 go install github.com/nirholas/seedvault/cmd/seedvault@main` (until the first release is tagged; after that, `curl -fsSL https://raw.githubusercontent.com/nirholas/seedvault/main/web/install.sh | sh` also works). There is no public catalog yet: catalog-backed commands need `SEEDVAULT_API` set to a catalog the user runs or trusts.
 
 ## How to help
 

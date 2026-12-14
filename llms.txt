@@ -23,9 +23,11 @@ Agents should use the MCP server (`seedvault mcp`, or `npx -y @nirholas/seedvaul
 
 ## Install
 
+Status: pre-release. No release is tagged and there is no public catalog yet (`seedvault.example` is a placeholder), so install from source and point `SEEDVAULT_API` at a catalog you run (`make run-api`, then `SEEDVAULT_API=http://127.0.0.1:8080`).
+
+- `CGO_ENABLED=0 go install github.com/nirholas/seedvault/cmd/seedvault@main` (works today)
 - [Releases](https://github.com/nirholas/seedvault/releases): static binaries for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64 with SHA256SUMS.txt
 - [install.sh](https://github.com/nirholas/seedvault/blob/main/web/install.sh): SHA-256 verified one-line installer
-- `go install github.com/nirholas/seedvault/cmd/seedvault@latest`
 
 ## Optional
 
