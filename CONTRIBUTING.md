@@ -9,6 +9,7 @@ You need Go (version in `go.mod`). No C toolchain is required: every binary buil
 ```bash
 git clone https://github.com/nirholas/seedvault.git
 cd seedvault
+export CGO_ENABLED=0  # pure-Go build; otherwise SQLite is compiled from C (slow, needs gcc)
 make build          # ./bin/seedvault, ./bin/seedvault-api, ./bin/seedvault-seeder
 go vet ./...
 go test -count=1 ./...
@@ -18,7 +19,7 @@ go test -count=1 ./...
 
 ## Before you open a pull request
 
-- `go vet ./...` and `go test ./...` pass. `TestFallbackStorageSliceDownloadAndVerify` in `pkg/p2p` is known to be flaky, so re-run it once before investigating.
+- `CGO_ENABLED=0 go vet ./...` and `CGO_ENABLED=0 go test ./...` pass.
 - New behavior comes with a test.
 - Packing output does not change. `pkg/torrentpack` and `pkg/bencode` decide every infohash, and changing them splits every swarm. If you think the spec needs to change, open an issue first.
 - Verification does not get weaker. Witness checks fail closed.

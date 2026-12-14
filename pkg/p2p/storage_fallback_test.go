@@ -292,7 +292,16 @@ func TestFallbackStorageSliceDownloadAndVerify(t *testing.T) {
 	}
 
 	// Verify assigned file promoted cleanly and unassigned file was never created on disk.
-	gotBytes, err := os.ReadFile(filepath.Join(dlDir, res.Name, "shard-001.safetensors"))
+	// Promotion from .part to the final name happens after the last piece is verified, a moment
+	// after BytesCompleted reports the full size, so wait for it instead of racing it.
+	promoted := filepath.Join(dlDir, res.Name, "shard-001.safetensors")
+	for time.Now().Before(deadline.Add(5 * time.Second)) {
+		if _, statErr := os.Stat(promoted); statErr == nil {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	gotBytes, err := os.ReadFile(promoted)
 	if err != nil {
 		t.Fatalf("expected promoted shard-001.safetensors on disk: %v", err)
 	}

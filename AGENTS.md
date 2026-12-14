@@ -29,7 +29,7 @@ make run-api                               # local catalog on :8080, seeded from
 ./bin/seedvault mcp                        # MCP server over stdio
 ```
 
-`TestFallbackStorageSliceDownloadAndVerify` in `pkg/p2p` is flaky (about 1 run in 5) and came that way from upstream. Re-run it before you blame your change.
+`TestFallbackStorageSliceDownloadAndVerify` in `pkg/p2p` used to be flaky (it read the file before anacrolix promoted it from `.part`); it now waits for the promotion. If it fails again, look for a real promotion bug rather than re-running.
 
 ## Code map
 
