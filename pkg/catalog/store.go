@@ -1048,8 +1048,9 @@ func (s *Store) SearchPaginated(f QueryFilters) SearchPage {
 			if a.Manifest.Tier != b.Manifest.Tier {
 				return a.Manifest.Tier < b.Manifest.Tier
 			}
-			if a.SeederCount != b.SeederCount {
-				return a.SeederCount < b.SeederCount
+			// Heartbeat-verified replication, not SeederCount: tracker scrapes can be inflated.
+			if a.HeartbeatSeeders != b.HeartbeatSeeders {
+				return a.HeartbeatSeeders < b.HeartbeatSeeders
 			}
 			ci, cj := entryCoveragePct(a), entryCoveragePct(b)
 			if ci != cj {

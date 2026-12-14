@@ -793,7 +793,10 @@ func (d *Daemon) endangeredRescueBytesNeeded(target catalog.Entry) int64 {
 	}
 	ih := strings.ToLower(strings.TrimSpace(target.Manifest.InfoHashV2))
 	existing, already := d.adopted[ih]
-	if target.SeederCount < d.cfg.EndangeredThreshold && !already {
+	// Rescue on heartbeat-verified replication only, like eviction: a faked tracker scrape
+	// must not make an endangered archive look safe. Archives that only plain BitTorrent
+	// clients seed get Seedvault copies too, within each volunteer's storage budget.
+	if target.HeartbeatSeeders < d.cfg.EndangeredThreshold && !already {
 		if target.Manifest.TotalSizeBytes <= d.cfg.StorageBudget {
 			return target.Manifest.TotalSizeBytes
 		}
@@ -804,7 +807,7 @@ func (d *Daemon) endangeredRescueBytesNeeded(target catalog.Entry) int64 {
 	// Check endangered unadopted slices for large archives (or partially held archives).
 	slices := entrySlices(target)
 	if len(slices) <= 1 {
-		if target.SeederCount < d.cfg.EndangeredThreshold && !already {
+		if target.HeartbeatSeeders < d.cfg.EndangeredThreshold && !already {
 			return target.Manifest.TotalSizeBytes
 		}
 		return 0

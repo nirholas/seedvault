@@ -690,3 +690,23 @@ func hexEncode(b []byte) []byte {
 	}
 	return out
 }
+
+// Regression: rescue used SeederCount = max(heartbeats, tracker scrape), so announcing
+// left=0 to public trackers made an endangered archive look safe and it was never rescued.
+func TestRescueIgnoresTrackerOnlyReplication(t *testing.T) {
+	d := &Daemon{cfg: Config{EndangeredThreshold: 3, StorageBudget: 10_000_000_000}, adopted: map[string]adoptedRepo{}}
+	target := catalog.Entry{
+		Manifest:         manifest.Manifest{InfoHashV2: strings.Repeat("ab", 32), TotalSizeBytes: 1_000_000},
+		SeederCount:      40, // inflated by tracker announces
+		TrackerSeeders:   40,
+		HeartbeatSeeders: 1,
+		HasTorrentBlob:   true,
+	}
+	if got := d.endangeredRescueBytesNeeded(target); got != 1_000_000 {
+		t.Fatalf("archive with 1 verified seeder and a faked tracker count must be rescued, got %d bytes", got)
+	}
+	target.HeartbeatSeeders = 5
+	if got := d.endangeredRescueBytesNeeded(target); got != 0 {
+		t.Fatalf("archive with 5 verified seeders is not endangered, got %d bytes", got)
+	}
+}
