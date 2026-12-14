@@ -9,9 +9,7 @@ Full Release History: **[CHANGELOG.md](CHANGELOG.md)** · Operator Guide: **[doc
 Seedvault is an Apache-2.0-licensed archival protocol, CLI, self-healing BitTorrent v2 seeder network, and drop-in `HF_ENDPOINT` proxy built to guarantee that open-weight models and datasets remain permanently verifiable and downloadable—even if centralized hubs go offline, delist repositories, or face takedowns.
 
 > [!IMPORTANT]
-> **Status: early, pre-release.** There is no public catalog and no tagged release yet.
-> - `seedvault.example` is a deliberate placeholder that never resolves. Commands that read a catalog (`pull`, `search`, `find`, `resolve`, `serve`) need `SEEDVAULT_API` pointing at a catalog: run your own with `make run-api` (see [Run a local catalog](#run-a-local-catalog-in-2-minutes)). `pack` and `verify` work with no catalog at all.
-> - The install script, release downloads and the `npx @nirholas/seedvault-mcp` launcher start working once `v0.1.1` is tagged. Until then, [install from source](#install-from-source).
+> **Status: early.** Release `v0.1.1` is out, but there is no public catalog yet: `seedvault.example` is a deliberate placeholder that never resolves. Commands that read a catalog (`pull`, `search`, `find`, `resolve`, `serve`) need `SEEDVAULT_API` pointing at one. Run your own in a couple of minutes ([Run a local catalog](#run-a-local-catalog-in-2-minutes)). `pack` and `verify` need no catalog at all.
 
 ---
 
@@ -31,12 +29,28 @@ Seedvault is an Apache-2.0-licensed archival protocol, CLI, self-healing BitTorr
 
 ## Install the CLI
 
-### Install from source
-
-Works today. Needs Go (the version in [`go.mod`](go.mod)):
+### Install a release
 
 ```bash
-CGO_ENABLED=0 go install github.com/nirholas/seedvault/cmd/seedvault@main
+curl -fsSL https://raw.githubusercontent.com/nirholas/seedvault/main/web/install.sh | sh
+```
+
+Prefer to read it first, or pin a version?
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nirholas/seedvault/v0.1.1/web/install.sh -o install.sh
+less install.sh
+SEEDVAULT_VERSION=v0.1.1 sh install.sh
+```
+
+The installer checks the Ed25519 signature on the release's `SHA256SUMS.txt` against the pinned Seedvault release key (with OpenSSL 3; set `SEEDVAULT_REQUIRE_SIGNATURE=1` to refuse to install without it), then each binary's SHA-256. Static binaries for `linux/amd64`, `linux/arm64`, `darwin/amd64`, `darwin/arm64` and `windows/amd64` are on [GitHub Releases](https://github.com/nirholas/seedvault/releases) with `SHA256SUMS.txt` and `SHA256SUMS.txt.sig`. Pass `SEEDVAULT_INSTALL_ALL=1` to install `seedvault`, `seedvault-seeder` and `seedvault-api` together.
+
+### Install from source
+
+Needs Go (the version in [`go.mod`](go.mod)):
+
+```bash
+CGO_ENABLED=0 go install github.com/nirholas/seedvault/cmd/seedvault@latest
 seedvault --version
 ```
 
@@ -70,22 +84,6 @@ export SEEDVAULT_API=http://127.0.0.1:8080
 The Tier-0 seed list shows up in the web UI as pending targets. Search lists only verified archives, so it finds nothing until you publish one. `search` caches the catalog snapshot for 6 hours, so pass `--refresh` to see an archive you just published.
 
 A catalog on `localhost` is trusted without witness signatures so local development works. Any other catalog has to serve manifests signed by a pinned witness key, or by keys you pass with `SEEDVAULT_TRUSTED_WITNESSES`.
-
-### Install a release (after the first tag)
-
-```bash
-curl -fsSL https://seedvault.example/install.sh | sh
-```
-
-Prefer inspecting or pinning a specific version?
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/nirholas/seedvault/v0.1.1/web/install.sh -o install.sh
-less install.sh
-SEEDVAULT_VERSION=v0.1.1 sh install.sh
-```
-
-Or download pre-built static binaries (`linux/amd64`, `linux/arm64`, `darwin/arm64`, `darwin/amd64`, `windows/amd64`) with `SHA256SUMS.txt` from [GitHub Releases](https://github.com/nirholas/seedvault/releases). Pass `SEEDVAULT_INSTALL_ALL=1` to install `seedvault`, `seedvault-seeder`, and `seedvault-api` together.
 
 ---
 
@@ -270,7 +268,7 @@ Automatically clones and continuously syncs both `catalog.jsonl` and Ed25519-ver
 ### Or Run a Native Binary Mirror (No Docker)
 
 ```bash
-curl -fsSL https://seedvault.example/install.sh | SEEDVAULT_INSTALL_ALL=1 sh
+curl -fsSL https://raw.githubusercontent.com/nirholas/seedvault/main/web/install.sh | SEEDVAULT_INSTALL_ALL=1 sh
 seedvault mirror-sync --upstream https://seedvault.example --data-dir ./seedvault-mirror --with-torrents
 seedvault-api --data-dir ./seedvault-mirror --upstream-mirror https://seedvault.example --dht-republish --addr :8080
 ```

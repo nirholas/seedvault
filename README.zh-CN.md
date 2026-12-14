@@ -11,9 +11,7 @@
 Seedvault 采用 Apache-2.0 许可证，包含归档协议、命令行工具（CLI）、具备自愈能力的 BitTorrent v2 做种网络，以及可直接接入的 `HF_ENDPOINT` 代理。即使中心化平台离线、移除仓库或被要求下架内容，用户也能长期验证和下载开放权重模型与数据集。
 
 > [!IMPORTANT]
-> **状态：早期预发布。** 目前还没有公共目录，也没有打过版本标签。
-> - `seedvault.example` 是刻意设置的占位域名，永远无法解析。需要读取目录的命令（`pull`、`search`、`find`、`resolve`、`serve`）必须把 `SEEDVAULT_API` 指向一个目录：可以用 `make run-api` 在本机运行，然后设置 `SEEDVAULT_API=http://127.0.0.1:8080`。`pack` 和 `verify` 不需要任何目录。
-> - 安装脚本、Release 下载和 `npx @nirholas/seedvault-mcp` 启动器要等 `v0.1.1` 打标签后才能使用。在此之前请从源码安装：`CGO_ENABLED=0 go install github.com/nirholas/seedvault/cmd/seedvault@main`。
+> **状态：早期。** 已发布 `v0.1.1`，但还没有公共目录：`seedvault.example` 是刻意设置的占位域名，永远无法解析。需要读取目录的命令（`pull`、`search`、`find`、`resolve`、`serve`）必须把 `SEEDVAULT_API` 指向一个目录，可以按英文 README 的 “Run a local catalog” 在本机运行。`pack` 和 `verify` 不需要任何目录。安装脚本会用固定的 Ed25519 发布公钥校验 `SHA256SUMS.txt` 的签名（需要 OpenSSL 3）。
 
 ---
 
@@ -34,7 +32,7 @@ Seedvault 采用 Apache-2.0 许可证，包含归档协议、命令行工具（C
 ## 安装 CLI
 
 ```bash
-curl -fsSL https://seedvault.example/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nirholas/seedvault/main/web/install.sh | sh
 ```
 
 想先检查安装脚本，或者指定版本？
@@ -230,7 +228,7 @@ docker run -d --name seedvault-mirror --restart unless-stopped \
 ### 用原生二进制文件运行镜像（无需 Docker）
 
 ```bash
-curl -fsSL https://seedvault.example/install.sh | SEEDVAULT_INSTALL_ALL=1 sh
+curl -fsSL https://raw.githubusercontent.com/nirholas/seedvault/main/web/install.sh | SEEDVAULT_INSTALL_ALL=1 sh
 seedvault mirror-sync --upstream https://seedvault.example --data-dir ./seedvault-mirror --with-torrents
 seedvault-api --data-dir ./seedvault-mirror --upstream-mirror https://seedvault.example --dht-republish --addr :8080
 ```
