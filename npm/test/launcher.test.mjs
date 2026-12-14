@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { mkdtempSync, readFileSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { assetName, parseSums, ensureBinary } from '../bin/seedvault-mcp.mjs';
 
@@ -97,4 +97,17 @@ test('launcher speaks MCP through a real seedvault binary', { skip: !process.env
 	child.stdin.end();
 	const code = await new Promise((r) => child.on('exit', r));
 	assert.equal(code, 0);
+});
+
+// Regression: a root `bin/` rule in .gitignore once swallowed npm/bin/, so the
+// published package would have had no entry point.
+test('every package.json bin entry exists and is not git-ignored', () => {
+	const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+	for (const rel of Object.values(pkg.bin)) {
+		const abs = fileURLToPath(new URL(`../${rel}`, import.meta.url));
+		assert.ok(existsSync(abs), `${rel} is missing`);
+		const res = spawnSync('git', ['check-ignore', '-q', abs], { cwd: fileURLToPath(new URL('..', import.meta.url)) });
+		if (res.error) return; // no git (e.g. installed from a tarball): nothing to check
+		assert.notEqual(res.status, 0, `${rel} is git-ignored`);
+	}
 });
