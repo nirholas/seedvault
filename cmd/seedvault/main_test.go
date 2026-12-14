@@ -268,3 +268,15 @@ func TestSprint1CLISafeJoinSymlinkAndHFVerify(t *testing.T) {
 		t.Fatalf("expected valid HF cross-check to pass, got %v", err)
 	}
 }
+
+func TestEmptySearchHint(t *testing.T) {
+	if h := emptySearchHint(true, 5); !strings.Contains(h, "--refresh") {
+		t.Fatalf("cached empty search should suggest --refresh, got %q", h)
+	}
+	if h := emptySearchHint(false, 0); !strings.Contains(h, "index-hf") {
+		t.Fatalf("empty catalog should explain how to publish, got %q", h)
+	}
+	if h := emptySearchHint(false, 12); h != "" {
+		t.Fatalf("a live search of a populated catalog needs no hint, got %q", h)
+	}
+}

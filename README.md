@@ -44,12 +44,30 @@ Or clone and run `make build` for all three binaries in `./bin`.
 
 ### Run a local catalog in 2 minutes
 
+Archive a small public model into a catalog on your machine, then search and pull it:
+
 ```bash
 git clone https://github.com/nirholas/seedvault.git && cd seedvault
-make run-api                              # catalog + web UI on http://127.0.0.1:8080, seeded with the Tier-0 list
+make build
+
+# 1. A local catalog with a web UI at http://127.0.0.1:8080. Keep this terminal open.
+#    Without --publish-token the catalog is read-only.
+./bin/seedvault-api --addr 127.0.0.1:8080 --data-dir ./data --web-dir ./web \
+  --seed-file ./spec/seed_tier0_noahs_ark.json --publish-token devtoken
+
+# 2. In a second terminal: sign and publish an archive of a 12.5 MB test model.
+./bin/seedvault keygen -out witness.key
+./bin/seedvault index-hf -repo hf-internal-testing/tiny-random-gpt2 \
+  -sign-key witness.key -witness-id local-dev \
+  -publish http://127.0.0.1:8080 -publish-token devtoken
+
+# 3. Use it.
 export SEEDVAULT_API=http://127.0.0.1:8080
-seedvault search qwen
+./bin/seedvault search tiny
+./bin/seedvault pull --no-seed --out ./tiny hf-internal-testing/tiny-random-gpt2
 ```
+
+The Tier-0 seed list shows up in the web UI as pending targets. Search lists only verified archives, so it finds nothing until you publish one. `search` caches the catalog snapshot for 6 hours, so pass `--refresh` to see an archive you just published.
 
 A catalog on `localhost` is trusted without witness signatures so local development works. Any other catalog has to serve manifests signed by a pinned witness key, or by keys you pass with `SEEDVAULT_TRUSTED_WITNESSES`.
 

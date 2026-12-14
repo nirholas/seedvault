@@ -156,6 +156,9 @@ func cmdSearch(args []string) error {
 	fmt.Printf("Seedvault Verified Catalog: %d match(es) (showing %d of %d verified archives, %s)\n",
 		totalMatched, len(rows), info.VerifiedEntries, cacheTag)
 	if len(rows) == 0 {
+		if hint := emptySearchHint(info.FromCache, info.VerifiedEntries); hint != "" {
+			fmt.Fprintln(os.Stderr, hint)
+		}
 		return nil
 	}
 	for _, r := range rows {
@@ -187,4 +190,16 @@ func cmdSearch(args []string) error {
 			r.Tier, label, formatSeedBytes(r.SizeBytes), r.Seeders, flagStr)
 	}
 	return nil
+}
+
+// emptySearchHint explains a search with no matches when the reason is likely not the query:
+// a cached snapshot that predates recent publishes, or a catalog with no verified archives.
+func emptySearchHint(fromCache bool, verifiedEntries int) string {
+	switch {
+	case fromCache:
+		return "hint: these results come from a cached catalog snapshot; run with --refresh to fetch the latest."
+	case verifiedEntries == 0:
+		return "hint: this catalog has no verified archives yet (placeholders are not searchable). Publish one with `seedvault index-hf --publish`; see the README."
+	}
+	return ""
 }
