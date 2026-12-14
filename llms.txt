@@ -10,6 +10,7 @@ Agents should use the MCP server (`seedvault mcp`, or `npx -y @nirholas/seedvaul
 
 - [README](https://github.com/nirholas/seedvault/blob/main/README.md): features, install, quickstart, CLI reference, HTTP API
 - [Canonical packing spec](https://github.com/nirholas/seedvault/blob/main/spec/CANONICAL_PACKING.md): how a repo becomes a deterministic infohash
+- [OpenAPI 3.0 spec for the catalog API](https://github.com/nirholas/seedvault/blob/main/web/openapi.json)
 - [Manifest v1 schema](https://github.com/nirholas/seedvault/blob/main/spec/manifest.v1.schema.json)
 - [Node setup](https://github.com/nirholas/seedvault/blob/main/docs/node-setup.md): run a seeder, mirror or full stack
 - [Changelog](https://github.com/nirholas/seedvault/blob/main/CHANGELOG.md)

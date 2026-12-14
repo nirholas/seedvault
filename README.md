@@ -366,6 +366,8 @@ All read endpoints are public, unauthenticated, and replicated across all offici
 | `GET /api/v1/witnesses` | Active verified Ed25519 witnesses & attestation counts |
 | `GET / POST /api/v1/archive/jobs` | View or enqueue public Hugging Face repos for zero-disk witness indexing (with typosquatting guard) |
 | `POST /api/v1/dht/records` | Authenticated operator endpoint for uploading pre-signed BEP-44 DHT envelopes (single or batch) |
+| `GET /openapi.json` | OpenAPI 3.0 description of this API ([`web/openapi.json`](web/openapi.json); served when `--web-dir` is set) |
+| `GET /.well-known/security.txt` | RFC 9116 security contact |
 
 ---
 

@@ -190,6 +190,17 @@ func buildRouter(store *catalog.Store, webDir string, cfg apiConfig) http.Handle
 	torrentLimiter := newRateLimiter(180, time.Minute)
 	padLimiter := newRateLimiter(600, time.Minute)
 
+	// RFC 9116 security.txt. Served by a route because the static handler refuses dotfiles.
+	mux.HandleFunc("/.well-known/security.txt", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			writeError(w, http.StatusMethodNotAllowed, "GET required")
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		_, _ = fmt.Fprint(w, securityTxt(time.Now()))
+	})
+
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"status":               "ok",
@@ -1667,4 +1678,14 @@ func runDHTRepublishLoop(ctx context.Context, store *catalog.Store) {
 			republishAll()
 		}
 	}
+}
+
+// securityTxt renders /.well-known/security.txt (RFC 9116). Expires is always about eleven
+// months ahead of now, inside the RFC's one-year limit, so a long-running gateway never
+// serves an expired file.
+func securityTxt(now time.Time) string {
+	return "Contact: https://github.com/nirholas/seedvault/security/advisories/new\n" +
+		"Expires: " + now.UTC().AddDate(0, 11, 0).Truncate(24*time.Hour).Format(time.RFC3339) + "\n" +
+		"Policy: https://github.com/nirholas/seedvault/blob/main/SECURITY.md\n" +
+		"Preferred-Languages: en\n"
 }

@@ -1252,3 +1252,75 @@ func (rt roundTripHandler) RoundTrip(r *http.Request) (*http.Response, error) {
 	rt.h.ServeHTTP(rec, r)
 	return rec.Result(), nil
 }
+
+func TestSecurityTxtRoute(t *testing.T) {
+	store, err := catalog.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := buildRouter(store, "", apiConfig{upstreamHF: "https://huggingface.co"})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/.well-known/security.txt", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, field := range []string{"Contact: https://", "Expires: ", "Policy: "} {
+		if !strings.Contains(body, field) {
+			t.Fatalf("security.txt missing %q:\n%s", field, body)
+		}
+	}
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	exp := strings.TrimPrefix(strings.Split(securityTxt(now), "\n")[1], "Expires: ")
+	ts, err := time.Parse(time.RFC3339, exp)
+	if err != nil || !ts.After(now) || ts.Sub(now) > 365*24*time.Hour {
+		t.Fatalf("Expires %q must be in the future and within a year (err=%v)", exp, err)
+	}
+}
+
+// web/openapi.json documents the API; keep it in step with the routes buildRouter registers.
+func TestOpenAPISpecCoversRoutes(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "web", "openapi.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct {
+		OpenAPI string                    `json:"openapi"`
+		Paths   map[string]map[string]any `json:"paths"`
+	}
+	if err := json.Unmarshal(raw, &spec); err != nil {
+		t.Fatalf("openapi.json is not valid JSON: %v", err)
+	}
+	if !strings.HasPrefix(spec.OpenAPI, "3.") {
+		t.Fatalf("openapi version %q", spec.OpenAPI)
+	}
+	want := map[string][]string{
+		"/healthz":                               {"get"},
+		"/api/v1/stats":                          {"get"},
+		"/api/v1/metrics":                        {"get"},
+		"/api/v1/mirrors":                        {"get"},
+		"/api/v1/witnesses":                      {"get"},
+		"/api/v1/repos":                          {"get", "post"},
+		"/api/v1/repos/{type}/{org}/{repo}":      {"get", "patch", "delete"},
+		"/api/v1/torrents/{infohash_v2}.torrent": {"get"},
+		"/api/v1/snapshot/catalog.jsonl":         {"get"},
+		"/api/v1/swarm/endangered":               {"get"},
+		"/api/v1/swarm/heartbeat":                {"post"},
+		"/api/v1/archive/jobs":                   {"get", "post"},
+		"/api/v1/archive/jobs/claim":             {"post"},
+		"/api/v1/archive/jobs/{id}/complete":     {"post"},
+		"/api/v1/dht/records":                    {"post"},
+	}
+	for path, methods := range want {
+		ops, ok := spec.Paths[path]
+		if !ok {
+			t.Errorf("openapi.json is missing %s", path)
+			continue
+		}
+		for _, m := range methods {
+			if _, ok := ops[m]; !ok {
+				t.Errorf("openapi.json is missing %s %s", strings.ToUpper(m), path)
+			}
+		}
+	}
+}
