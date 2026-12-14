@@ -4,7 +4,9 @@ package updater
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -26,7 +28,16 @@ const (
 	DefaultCheckInterval   = 24 * time.Hour
 	maxSumsBytes           = 1 << 20
 	maxBinaryBytes         = 128 << 20
+	maxSigBytes            = 1 << 10
 )
+
+// ReleaseSigningKeys are the hex Ed25519 public keys allowed to sign a release's
+// SHA256SUMS.txt (detached raw 64-byte signature in SHA256SUMS.txt.sig). The private key is
+// not in the repository or the release assets, so someone who can only upload release assets
+// (a leaked upload token, a compromised mirror) cannot produce a valid signature.
+var ReleaseSigningKeys = []string{
+	"a7b5e7bd974222d6cc22e6f179fcb593bdca56c4873c474d284eaa7f6bc513c7",
+}
 
 // CheckResult describes the outcome of comparing the running binary against the latest release.
 type CheckResult struct {
@@ -49,6 +60,34 @@ type Options struct {
 	ForceCheck      bool
 	GOOS            string
 	GOARCH          string
+	// SigningKeys overrides ReleaseSigningKeys (tests only).
+	SigningKeys []ed25519.PublicKey
+}
+
+func (o Options) signingKeys() []ed25519.PublicKey {
+	if len(o.SigningKeys) > 0 {
+		return o.SigningKeys
+	}
+	keys := make([]ed25519.PublicKey, 0, len(ReleaseSigningKeys))
+	for _, h := range ReleaseSigningKeys {
+		if raw, err := hex.DecodeString(h); err == nil && len(raw) == ed25519.PublicKeySize {
+			keys = append(keys, ed25519.PublicKey(raw))
+		}
+	}
+	return keys
+}
+
+// VerifyChecksumsSignature reports whether sig is a valid Ed25519 signature over sums by any of keys.
+func VerifyChecksumsSignature(sums, sig []byte, keys []ed25519.PublicKey) bool {
+	if len(sig) != ed25519.SignatureSize {
+		return false
+	}
+	for _, k := range keys {
+		if ed25519.Verify(k, sums, sig) {
+			return true
+		}
+	}
+	return false
 }
 
 type cachedCheck struct {
@@ -262,25 +301,47 @@ func FetchChecksums(ctx context.Context, tag string, opts Options) (map[string]s
 	if client == nil {
 		client = defaultHTTPClient(30*time.Second, base)
 	}
-	u := fmt.Sprintf("%s/%s/SHA256SUMS.txt", base, tag)
+	ua := "seedvault-updater/" + NormalizeVersion(opts.CurrentVersion)
+	raw, err := fetchSmall(ctx, client, fmt.Sprintf("%s/%s/SHA256SUMS.txt", base, tag), ua, maxSumsBytes)
+	if err != nil {
+		return nil, fmt.Errorf("fetch SHA256SUMS.txt: %w", err)
+	}
+	sig, err := fetchSmall(ctx, client, fmt.Sprintf("%s/%s/SHA256SUMS.txt.sig", base, tag), ua, maxSigBytes)
+	if err != nil {
+		return nil, fmt.Errorf("fetch SHA256SUMS.txt.sig (releases must be signed): %w", err)
+	}
+	if !VerifyChecksumsSignature(raw, sig, opts.signingKeys()) {
+		return nil, fmt.Errorf("SECURITY: SHA256SUMS.txt for %s is not signed by a pinned Seedvault release key; refusing to update", tag)
+	}
+	sums := ParseSHA256Sums(bytes.NewReader(raw))
+	if len(sums) == 0 {
+		return nil, fmt.Errorf("empty SHA256SUMS.txt for %s", tag)
+	}
+	return sums, nil
+}
+
+func fetchSmall(ctx context.Context, client *http.Client, u, userAgent string, limit int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "seedvault-updater/"+NormalizeVersion(opts.CurrentVersion))
+	req.Header.Set("User-Agent", userAgent)
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("fetch SHA256SUMS.txt HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	sums := ParseSHA256Sums(io.LimitReader(resp.Body, maxSumsBytes))
-	if len(sums) == 0 {
-		return nil, fmt.Errorf("empty SHA256SUMS.txt for %s", tag)
+	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return nil, err
 	}
-	return sums, nil
+	if int64(len(b)) > limit {
+		return nil, fmt.Errorf("response exceeds %d bytes", limit)
+	}
+	return b, nil
 }
 
 // InstallVerifiedBinary downloads binName for tag, verifies its exact SHA-256 against sums,

@@ -3,6 +3,7 @@ package updater
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -40,6 +42,12 @@ func TestCheckLatestCachingAndVerifiedInstall(t *testing.T) {
 	sumBytes := sha256.Sum256(payload)
 	sumHex := hex.EncodeToString(sumBytes[:])
 	asset := AssetName("seedvault", "linux", "amd64")
+	signPub, signPriv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sumsBody := fmt.Sprintf("%s  %s\n", sumHex, asset)
+	sumsSig := ed25519.Sign(signPriv, []byte(sumsBody))
 
 	hits := 0
 	client := &http.Client{
@@ -50,8 +58,9 @@ func TestCheckLatestCachingAndVerifiedInstall(t *testing.T) {
 				body := `{"tag_name":"v0.2.7","html_url":"https://github.com/nirholas/seedvault/releases/tag/v0.2.7"}`
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewBufferString(body)), Header: make(http.Header)}, nil
 			case "/dl/v0.2.7/SHA256SUMS.txt":
-				body := fmt.Sprintf("%s  %s\n", sumHex, asset)
-				return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewBufferString(body)), Header: make(http.Header)}, nil
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewBufferString(sumsBody)), Header: make(http.Header)}, nil
+			case "/dl/v0.2.7/SHA256SUMS.txt.sig":
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(sumsSig)), Header: make(http.Header)}, nil
 			case "/dl/v0.2.7/" + asset:
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(payload)), Header: make(http.Header)}, nil
 			case "/dl/v0.2.7/tampered":
@@ -71,6 +80,7 @@ func TestCheckLatestCachingAndVerifiedInstall(t *testing.T) {
 		HTTPClient:      client,
 		GOOS:            "linux",
 		GOARCH:          "amd64",
+		SigningKeys:     []ed25519.PublicKey{signPub},
 	}
 
 	res1, err := CheckLatest(context.Background(), opts)
@@ -85,6 +95,19 @@ func TestCheckLatestCachingAndVerifiedInstall(t *testing.T) {
 	sums, err := FetchChecksums(context.Background(), "v0.2.7", opts)
 	if err != nil {
 		t.Fatalf("FetchChecksums: %v", err)
+	}
+
+	// Regression: SHA256SUMS.txt came from the same release as the binaries and was trusted
+	// unsigned, so anyone able to upload release assets could replace both. It must now carry a
+	// signature from a pinned release key.
+	otherPub, _, _ := ed25519.GenerateKey(nil)
+	wrongKey := opts
+	wrongKey.SigningKeys = []ed25519.PublicKey{otherPub}
+	if _, err := FetchChecksums(context.Background(), "v0.2.7", wrongKey); err == nil || !strings.Contains(err.Error(), "not signed") {
+		t.Fatalf("checksums signed by an unpinned key must be refused, got %v", err)
+	}
+	if len(ReleaseSigningKeys) == 0 || len((Options{}).signingKeys()) != len(ReleaseSigningKeys) {
+		t.Fatal("every pinned release key must parse as a 32-byte Ed25519 public key")
 	}
 
 	dest := filepath.Join(t.TempDir(), "seedvault")

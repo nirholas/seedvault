@@ -2,14 +2,15 @@
 // npx launcher for `seedvault mcp`.
 //
 // Downloads the seedvault release binary that matches this package's version,
-// checks it against the release's SHA256SUMS.txt, caches it and runs
+// verifies the release's SHA256SUMS.txt against a pinned Ed25519 release key,
+// checks the binary against it, caches it and runs
 // `seedvault mcp` with stdio passed straight through. A binary that fails the
 // check is deleted and never run. SEEDVAULT_BIN skips the download entirely.
 //
 // stdout belongs to the MCP protocol: everything this launcher says goes to
 // stderr.
 
-import { createHash } from 'node:crypto';
+import { createHash, createPublicKey, verify } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -18,6 +19,22 @@ import { fileURLToPath } from 'node:url';
 
 const REPO = 'nirholas/seedvault';
 const FETCH_TIMEOUT_MS = 120_000;
+// Hex Ed25519 public keys allowed to sign SHA256SUMS.txt (same list as pkg/updater).
+export const RELEASE_SIGNING_KEYS = ['a7b5e7bd974222d6cc22e6f179fcb593bdca56c4873c474d284eaa7f6bc513c7'];
+const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
+
+/** True when sig is a valid Ed25519 signature over data by any of the hex public keys. */
+export function verifySums(data, sig, keys = RELEASE_SIGNING_KEYS) {
+	if (!sig || sig.length !== 64) return false;
+	return keys.some((hex) => {
+		try {
+			const key = createPublicKey({ key: Buffer.concat([ED25519_SPKI_PREFIX, Buffer.from(hex, 'hex')]), format: 'der', type: 'spki' });
+			return verify(null, data, key, sig);
+		} catch {
+			return false;
+		}
+	});
+}
 
 const PLATFORMS = { linux: 'linux', darwin: 'darwin', win32: 'windows' };
 const ARCHES = { x64: 'amd64', arm64: 'arm64' };
@@ -59,11 +76,16 @@ async function download(url) {
  * it is not cached yet. The download lands in a temporary file and is only
  * renamed into place after its SHA-256 matches SHA256SUMS.txt.
  */
-export async function ensureBinary({ base, dir, asset }) {
+export async function ensureBinary({ base, dir, asset, keys = RELEASE_SIGNING_KEYS }) {
 	const target = join(dir, asset);
 	if (existsSync(target)) return target;
 
-	const sums = parseSums((await download(`${base}/SHA256SUMS.txt`)).toString('utf8'));
+	const sumsRaw = await download(`${base}/SHA256SUMS.txt`);
+	const sig = await download(`${base}/SHA256SUMS.txt.sig`);
+	if (!verifySums(sumsRaw, sig, keys)) {
+		throw new Error(`SHA256SUMS.txt is not signed by a pinned Seedvault release key. Refusing to run anything from ${base}.`);
+	}
+	const sums = parseSums(sumsRaw.toString('utf8'));
 	const expected = sums.get(asset);
 	if (!expected) throw new Error(`${asset} is not listed in ${base}/SHA256SUMS.txt`);
 

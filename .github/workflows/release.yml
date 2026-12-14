@@ -41,18 +41,19 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
-      - name: Cross-compile static binaries
+      - name: Build, checksum and sign
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.SEEDVAULT_RELEASE_SIGNING_KEY }}
         run: |
-          mkdir -p dist
-          for pair in "linux amd64" "linux arm64" "darwin amd64" "darwin arm64" "windows amd64"; do
-            set -- $pair
-            ext=""
-            [ "$1" = "windows" ] && ext=".exe"
-            CGO_ENABLED=0 GOOS=$1 GOARCH=$2 go build -trimpath -ldflags="-s -w" -o "dist/seedvault-$1-$2$ext" ./cmd/seedvault
-            CGO_ENABLED=0 GOOS=$1 GOARCH=$2 go build -trimpath -ldflags="-s -w" -o "dist/seedvault-seeder-$1-$2$ext" ./cmd/seedvault-seeder
-            CGO_ENABLED=0 GOOS=$1 GOARCH=$2 go build -trimpath -ldflags="-s -w" -o "dist/seedvault-api-$1-$2$ext" ./cmd/seedvault-api
-          done
-          (cd dist && sha256sum * > SHA256SUMS.txt)
+          if [ -z "$RELEASE_SIGNING_KEY" ]; then
+            echo "::error::SEEDVAULT_RELEASE_SIGNING_KEY is not set; clients refuse unsigned releases"
+            exit 1
+          fi
+          key="$RUNNER_TEMP/release-signing.pem"
+          umask 077
+          printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key"
+          scripts/release.sh "$GITHUB_REF_NAME" "$key"
+          rm -f "$key"
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:

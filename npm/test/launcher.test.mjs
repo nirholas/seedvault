@@ -1,13 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdtempSync, readFileSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { assetName, parseSums, ensureBinary } from '../bin/seedvault-mcp.mjs';
+import { assetName, parseSums, ensureBinary, verifySums, RELEASE_SIGNING_KEYS } from '../bin/seedvault-mcp.mjs';
+
+// A throwaway release key for the fake servers below.
+const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+const testKeyHex = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('hex');
+const signed = (sums) => ({ 'SHA256SUMS.txt': sums, 'SHA256SUMS.txt.sig': sign(null, Buffer.from(sums), privateKey) });
 
 const launcher = fileURLToPath(new URL('../bin/seedvault-mcp.mjs', import.meta.url));
 
@@ -46,29 +51,29 @@ function serve(files) {
 test('ensureBinary downloads, verifies and caches the binary', async (t) => {
 	const bin = Buffer.from('#!/bin/sh\necho fake\n');
 	const sum = createHash('sha256').update(bin).digest('hex');
-	const { server, base } = await serve({ 'SHA256SUMS.txt': `${sum}  seedvault-linux-amd64\n`, 'seedvault-linux-amd64': bin });
+	const { server, base } = await serve({ ...signed(`${sum}  seedvault-linux-amd64\n`), 'seedvault-linux-amd64': bin });
 	t.after(() => server.close());
 	const dir = mkdtempSync(join(tmpdir(), 'svmcp-'));
-	const path = await ensureBinary({ base, dir, asset: 'seedvault-linux-amd64' });
+	const path = await ensureBinary({ base, dir, asset: 'seedvault-linux-amd64', keys: [testKeyHex] });
 	assert.deepEqual(readFileSync(path), bin);
 	if (process.platform !== 'win32') assert.ok(statSync(path).mode & 0o100, 'executable');
 	server.close();
 	// Cached: a second call must not need the server.
-	assert.equal(await ensureBinary({ base, dir, asset: 'seedvault-linux-amd64' }), path);
+	assert.equal(await ensureBinary({ base, dir, asset: 'seedvault-linux-amd64', keys: [testKeyHex] }), path);
 });
 
 test('ensureBinary refuses a binary whose SHA-256 does not match', async (t) => {
-	const { server, base } = await serve({ 'SHA256SUMS.txt': `${'0'.repeat(64)}  seedvault-linux-amd64\n`, 'seedvault-linux-amd64': 'tampered' });
+	const { server, base } = await serve({ ...signed(`${'0'.repeat(64)}  seedvault-linux-amd64\n`), 'seedvault-linux-amd64': 'tampered' });
 	t.after(() => server.close());
 	const dir = mkdtempSync(join(tmpdir(), 'svmcp-'));
-	await assert.rejects(ensureBinary({ base, dir, asset: 'seedvault-linux-amd64' }), /SHA-256 mismatch/);
+	await assert.rejects(ensureBinary({ base, dir, asset: 'seedvault-linux-amd64', keys: [testKeyHex] }), /SHA-256 mismatch/);
 	assert.equal(existsSync(join(dir, 'seedvault-linux-amd64')), false);
 });
 
 test('ensureBinary refuses an asset missing from SHA256SUMS.txt', async (t) => {
-	const { server, base } = await serve({ 'SHA256SUMS.txt': '' });
+	const { server, base } = await serve(signed(''));
 	t.after(() => server.close());
-	await assert.rejects(ensureBinary({ base, dir: mkdtempSync(join(tmpdir(), 'svmcp-')), asset: 'seedvault-linux-amd64' }), /not listed/);
+	await assert.rejects(ensureBinary({ base, dir: mkdtempSync(join(tmpdir(), 'svmcp-')), asset: 'seedvault-linux-amd64', keys: [testKeyHex] }), /not listed/);
 });
 
 // End to end against a real binary when SEEDVAULT_TEST_BIN is set (CI builds it).
@@ -110,4 +115,30 @@ test('every package.json bin entry exists and is not git-ignored', () => {
 		if (res.error) return; // no git (e.g. installed from a tarball): nothing to check
 		assert.notEqual(res.status, 0, `${rel} is git-ignored`);
 	}
+});
+
+// Regression: the launcher trusted SHA256SUMS.txt from the same release as the binary, so whoever
+// could upload release assets could swap both. The sums must carry a pinned-key signature.
+test('ensureBinary refuses unsigned or wrongly signed SHA256SUMS.txt', async (t) => {
+	const bin = Buffer.from('evil');
+	const sum = createHash('sha256').update(bin).digest('hex');
+	const sums = `${sum}  seedvault-linux-amd64\n`;
+	const { server, base } = await serve({ 'SHA256SUMS.txt': sums, 'seedvault-linux-amd64': bin });
+	t.after(() => server.close());
+	await assert.rejects(ensureBinary({ base, dir: mkdtempSync(join(tmpdir(), 'svmcp-')), asset: 'seedvault-linux-amd64', keys: [testKeyHex] }), /HTTP 404/);
+	const { server: s2, base: b2 } = await serve({ ...signed(sums), 'seedvault-linux-amd64': bin });
+	t.after(() => s2.close());
+	const dir = mkdtempSync(join(tmpdir(), 'svmcp-'));
+	await assert.rejects(ensureBinary({ base: b2, dir, asset: 'seedvault-linux-amd64' }), /not signed by a pinned/);
+	assert.equal(existsSync(join(dir, 'seedvault-linux-amd64')), false);
+});
+
+test('verifySums accepts only 64-byte signatures from listed keys', () => {
+	const data = Buffer.from('x');
+	const sig = sign(null, data, privateKey);
+	assert.equal(verifySums(data, sig, [testKeyHex]), true);
+	assert.equal(verifySums(Buffer.from('y'), sig, [testKeyHex]), false);
+	assert.equal(verifySums(data, sig.subarray(1), [testKeyHex]), false);
+	assert.equal(verifySums(data, sig, RELEASE_SIGNING_KEYS), false);
+	assert.equal(RELEASE_SIGNING_KEYS.every((k) => /^[0-9a-f]{64}$/.test(k)), true);
 });
