@@ -21,6 +21,7 @@ import (
 	"github.com/nirholas/seedvault/pkg/catalog"
 	"github.com/nirholas/seedvault/pkg/manifest"
 	"github.com/nirholas/seedvault/pkg/mirror"
+	"github.com/nirholas/seedvault/pkg/tornet"
 )
 
 const (
@@ -153,7 +154,7 @@ func Load(ctx context.Context, opts Options) ([]catalog.Entry, LoadInfo, error) 
 
 	client := opts.Client
 	if client == nil {
-		client = &http.Client{Timeout: 60 * time.Second}
+		client = tornet.NewHTTPClient(60 * time.Second)
 	}
 	headers := map[string]string{}
 	if hasLocal && sameOrigin && meta.ETag != "" && !opts.ForceRefresh {

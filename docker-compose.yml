@@ -36,6 +36,11 @@ services:
       - SEEDVAULT_PUBLISH_TOKEN=${SEEDVAULT_PUBLISH_TOKEN:-}
       - SEEDVAULT_ADMIN_TOKEN=${SEEDVAULT_ADMIN_TOKEN:-}
       - SEEDVAULT_DHT_REPUBLISH=${SEEDVAULT_DHT_REPUBLISH:-false}
+      # Tor onion mirror: the image ships tor and launches it privately (state in /data/tor).
+      - SEEDVAULT_TOR_HIDDEN_SERVICE=${SEEDVAULT_TOR_HIDDEN_SERVICE:-false}
+      - SEEDVAULT_TOR_CONTROL=${SEEDVAULT_TOR_CONTROL:-}
+      - SEEDVAULT_TOR_CONTROL_PASSWORD=${SEEDVAULT_TOR_CONTROL_PASSWORD:-}
+      - SEEDVAULT_TOR=${SEEDVAULT_TOR:-onion}
 
   seedvault-seeder:
     build:
@@ -62,6 +67,8 @@ services:
       - ENABLE_P2P=true
       - ENABLE_REBALANCE=${ENABLE_REBALANCE:-true}
       - SEEDVAULT_REGION=${SEEDVAULT_REGION:-global}
+      - SEEDVAULT_TOR=${SEEDVAULT_TOR:-onion}
+      - SEEDVAULT_TOR_PROXY=${SEEDVAULT_TOR_PROXY:-}
 
   # Zero-disk distributed indexer worker (enable with: docker compose --profile worker up -d)
   seedvault-worker:

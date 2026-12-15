@@ -809,6 +809,20 @@ func (s *Store) GetByInfoHash(infoHash string) (*Entry, bool) {
 	return nil, false
 }
 
+// VerifiedEntries returns copies of every entry that has a verified .torrent blob,
+// i.e. every archive whose content can be fetched and audited.
+func (s *Store) VerifiedEntries() []Entry {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]Entry, 0, len(s.entries))
+	for _, e := range s.entries {
+		if e.HasTorrentBlob {
+			out = append(out, *cloneEntry(e))
+		}
+	}
+	return out
+}
+
 // ReadTorrentBytes returns the stored .torrent file for infoHashV2 if available.
 func (s *Store) ReadTorrentBytes(infoHashV2 string) ([]byte, error) {
 	return os.ReadFile(s.torrentPath(strings.ToLower(infoHashV2)))

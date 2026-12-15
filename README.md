@@ -23,6 +23,8 @@ Seedvault is an Apache-2.0-licensed archival protocol, CLI, self-healing BitTorr
 - **Direct Native HF Cache Pulls & Selective Quants:** `seedvault pull --hf-cache` writes SHA-256 verified weights straight into `~/.cache/huggingface/hub` so `transformers`, `vllm`, and `diffusers` load offline with zero proxy. `--include "*Q4_K_M*.gguf"` pulls only the exact file(s) you want from multi-hundred-GB quant repos.
 - **Serverless BEP-44 Signed DHT Fallback:** Pre-signed Ed25519 BEP-44 mutable pointers refreshed across Mainline BitTorrent DHT by keyless mirrors and seeders mean `seedvault pull` and `seedvault resolve --dht` resolve verified archives even if every domain, mirror, and `.onion` goes offline.
 - **Hardened Zero-Trust Security:** Built-in Ed25519 witness key pinning (fail-closed), domain-separated v2 attestations with canonical/small-order key rejection, automated `trust_remote_code` (`.py`) & Pickle weight auditing, Official Org allowlist badges, typosquatting rejection, and optional live `--verify-hf` cross-checking.
+- **Built-in Tor:** `SEEDVAULT_TOR=onion|all` routes every client request through Tor with remote DNS (BitTorrent/DHT are blocked in `all` mode so they can't leak your IP), and `seedvault-api --tor-hidden-service` publishes any gateway as a stable `.onion` mirror, launching its own `tor` if needed. See [docs/tor.md](docs/tor.md).
+- **Storage-Bound Proof of Work:** every hash attempt reads a random 16 KiB block of the archive and proves it against the witness-signed BEP-52 Merkle roots, so mining power comes from keeping models on disk, with the least-seeded archives favoured. Seeders can mine with what they already store. See [docs/proof-of-work.md](docs/proof-of-work.md).
 - **100% Forkable Multi-Mirror Network:** Automatic HTTPS + Tor `.onion` mirror failover across any mirrors you configure (`SEEDVAULT_EXTRA_MIRRORS`), public BEP-15 UDP trackers, and a gzipped ETag-cached catalog snapshot at [`/api/v1/snapshot/catalog.jsonl`](https://seedvault.example/api/v1/snapshot/catalog.jsonl).
 
 ---
@@ -204,6 +206,21 @@ Prefer qBittorrent, Transmission, or `aria2c`? Mount your client's watch directo
 
 ---
 
+## Proof of Work: Mine With the Archive You Store
+
+Seedvault's proof of work is storage-bound. Each attempt hashes a pseudo-random 16 KiB block of the current epoch's archives, so a miner without that block can't finish the attempt. Mining power therefore tracks how much of the archive you keep on local disk. Solutions carry the block plus its BEP-52 Merkle path, verified against the `pieces_root` that witnesses already sign, so anyone can audit the ledger. Each epoch's seed chains from the previous epoch's solutions, so nobody can precompute.
+
+```bash
+seedvault mine --data-dir /path/to/archives --threads 4   # CLI miner (key in ~/.seedvault/miner.key)
+seedvault mine status                                     # epoch, difficulty, top miners
+docker run ... -e ENABLE_MINING=true ghcr.io/nirholas/seedvault-seeder:latest   # mine with what a seeder holds
+seedvault-api --pow                                       # coordinate epochs and keep the ledger
+```
+
+Version 1 credits work in a public ledger, with a per-epoch Merkle root of solutions ready for a payout contract on any chain. It does not mint a token. Protocol: [spec/PROOF_OF_WORK.md](spec/PROOF_OF_WORK.md). Operator and miner guide: [docs/proof-of-work.md](docs/proof-of-work.md).
+
+---
+
 ## Zero-Disk Streaming Indexer & Witness Workers
 
 Generate a canonical `.torrent` + SHA-256 manifest straight from Hugging Face in fixed RAM (~64 MB, zero disk writes):
@@ -250,6 +267,7 @@ seedvault worker --api https://your-gateway.example --sign-key witness.key --wit
 Seedvault CLI and seeders automatically fail over across every configured mirror if a gateway is unreachable. There is no fixed mirror roster: add HTTPS or Tor v3 `.onion` mirrors with `SEEDVAULT_EXTRA_MIRRORS=https://mirror-a.example,http://<56-char>.onion`.
 
 - **Primary:** `https://seedvault.example` (placeholder until the project domain is live)
+- **Tor:** run any gateway as an onion mirror with `seedvault-api --tor-hidden-service` (or `SEEDVAULT_TOR_HIDDEN_SERVICE=true` in Docker; the image ships `tor`). The `.onion` address is derived from a key in `<data-dir>/tor/` and stays stable across restarts. Clients reach `.onion` mirrors automatically through a local Tor SOCKS proxy, and `SEEDVAULT_TOR=all` sends every request through Tor. Details: [docs/tor.md](docs/tor.md).
 - **Trackers:** public BEP-15 UDP trackers plus Mainline DHT and PEX (see `pkg/torrentpack/pack.go`)
 
 ### Launch an Independent Mirror in 1 Command (Docker)
@@ -340,6 +358,8 @@ Run `seedvault <command> -h` for full flag documentation.
 | `seedvault worker` | Run a distributed zero-disk witness indexer worker polling `/api/v1/archive/jobs/claim` |
 | `seedvault mirror-sync` | Clone/sync `/api/v1/snapshot/catalog.jsonl` and verified `.torrent` blobs locally |
 | `seedvault keygen` | Generate an Ed25519 witness keypair |
+| `seedvault mine` | Storage-bound proof of work with archives on local disk (`--data-dir`, `--threads`, `--payout`; `mine status`) |
+| `seedvault tor` | Tor routing mode and proxy check (`tor status --probe URL`), and the gateway's onion address (`tor address`) |
 | `seedvault dht-backfill` | Operator utility to batch-sign and upload pre-signed BEP-44 DHT envelopes from a local witness key |
 | `seedvault update` | Check for updates and atomically self-upgrade via SHA-256 verified GitHub Releases |
 | `seedvault mcp` | Run a Model Context Protocol server over stdio so AI agents can search, resolve, find, verify and pack |
@@ -352,7 +372,7 @@ All read endpoints are public, unauthenticated, and replicated across all offici
 
 | Endpoint | Description |
 | :--- | :--- |
-| `GET /healthz` | Service version, read-only mirror flag, and publish-auth status |
+| `GET /healthz` | Service version, read-only mirror flag, publish-auth status, and `onion_url` when the onion service is enabled |
 | `GET /api/v1/stats` | Live catalog, verified bytes, Tier-0 coverage, active seed nodes, and swarm seeder/leecher counts |
 | `GET /api/v1/metrics` | Prometheus text exposition metrics for monitoring & Grafana |
 | `GET /api/v1/repos` | Server-side search, faceted filtering (`type`, `format`, `tier`, `health`, `org`, `license`, `tag`, `min_bytes`, `max_bytes`, `verified`, `official`, `slim`), and pagination |
@@ -363,6 +383,10 @@ All read endpoints are public, unauthenticated, and replicated across all offici
 | `GET /api/v1/mirrors` | Official clearnet + Tor v3 `.onion` failover mirror list |
 | `GET /api/v1/witnesses` | Active verified Ed25519 witnesses & attestation counts |
 | `GET / POST /api/v1/archive/jobs` | View or enqueue public Hugging Face repos for zero-disk witness indexing (with typosquatting guard) |
+| `GET /api/v1/pow/challenge` | Current proof-of-work epoch: seed, target, recall set (with `--pow`) |
+| `POST /api/v1/pow/solutions` | Submit a proof-of-work solution (verified, then credited) |
+| `GET /api/v1/pow/ledger` | Miners ranked by credited work, recent epochs |
+| `GET /api/v1/pow/epochs/{n}` | One epoch with every accepted solution, for independent audits |
 | `POST /api/v1/dht/records` | Authenticated operator endpoint for uploading pre-signed BEP-44 DHT envelopes (single or batch) |
 | `GET /openapi.json` | OpenAPI 3.0 description of this API ([`web/openapi.json`](web/openapi.json); served when `--web-dir` is set) |
 | `GET /.well-known/security.txt` | RFC 9116 security contact |
@@ -402,8 +426,8 @@ The repo is also an agent plugin. Claude Code: `/plugin marketplace add nirholas
 
 ```text
 seedvault/
-├── spec/                  # Canonical Packing Spec v1+v2, Manifest JSON Schema, Tier-0 Noah's Ark targets
-├── docs/                  # Git-auditable contributor & operator setup documentation (node-setup.md)
+├── spec/                  # Canonical Packing Spec v1+v2, Proof-of-Work spec, Manifest JSON Schema, Tier-0 targets
+├── docs/                  # Operator documentation (node-setup.md, tor.md, proof-of-work.md)
 ├── pkg/
 │   ├── bencode/           # Deterministic Bencode encoder/decoder with depth & memory bounds
 │   ├── torrentpack/       # Streaming O(numPieces) BEP-52 SHA-256 Merkle tree + Hybrid v1+v2 + BEP-47 padding
@@ -415,6 +439,8 @@ seedvault/
 │   ├── fastfetch/         # Parallel multi-range HTTP/WebSeed fetcher with mandatory SHA-256 verification
 │   ├── p2p/               # Pure-Go BitTorrent/DHT/WebSeed engine (slice seeding, --include filters, upload cap, RTT padding)
 │   ├── mirror/            # Multi-mirror HTTPS failover client with official gateway defaults
+│   ├── tornet/            # Tor routing policy for every HTTP client, SOCKS5, control port, supervised onion service
+│   ├── pow/               # Storage-bound proof of work: protocol, BEP-52 proofs, miner, epoch ledger
 │   ├── updater/           # 24h cached release awareness & SHA-256 verified atomic binary self-updater
 │   ├── catalog/           # Persistent Catalog, full & slice-level Swarm Health, job queue, gzipped JSONL snapshot
 │   ├── hfproxy/           # Drop-in HF_ENDPOINT local HTTP proxy

@@ -20,6 +20,7 @@ import (
 	"github.com/nirholas/seedvault/pkg/mirror"
 	"github.com/nirholas/seedvault/pkg/p2p"
 	"github.com/nirholas/seedvault/pkg/snapshotcache"
+	"github.com/nirholas/seedvault/pkg/tornet"
 	"github.com/nirholas/seedvault/pkg/torrentpack"
 )
 
@@ -167,7 +168,7 @@ func cmdCrossSeed(args []string) error {
 		return nil
 	}
 
-	httpClient := &http.Client{Timeout: 30 * time.Second}
+	httpClient := tornet.NewHTTPClient(30 * time.Second)
 	apiMirrors := mirror.BuildCandidateList(apiBase, nil)
 	fetchVerifiedTorrent := func(ih string) ([]byte, string, error) {
 		resp, _, err := mirror.GetWithFailover(ctx, httpClient, apiMirrors, "/api/v1/torrents/"+ih+".torrent")

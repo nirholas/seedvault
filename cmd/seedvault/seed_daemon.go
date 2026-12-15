@@ -29,6 +29,7 @@ import (
 	"github.com/nirholas/seedvault/pkg/mirror"
 	"github.com/nirholas/seedvault/pkg/p2p"
 	"github.com/nirholas/seedvault/pkg/seeder"
+	"github.com/nirholas/seedvault/pkg/tornet"
 	"github.com/nirholas/seedvault/pkg/torrentpack"
 )
 
@@ -643,7 +644,7 @@ func cmdSeedRun(args []string) error {
 		os.Getpid(), cfg.PeerID, listenPort, cfg.MaxUploadBytesPerS, cfg.CatalogAPI)
 
 	active := make(map[string]seedRegistryEntry) // infohash_v2 -> active entry
-	httpClient := &http.Client{Timeout: 20 * time.Second}
+	httpClient := tornet.NewHTTPClient(20 * time.Second)
 
 	syncRegistry := func() {
 		reg := loadSeedRegistry(*home)
@@ -964,7 +965,7 @@ func registerPulledRepoForSeeding(ctx context.Context, home, apiBase string, ent
 	tPath := filepath.Join(seedTorrentsDir(home), ih+".torrent")
 	tBytes, err := os.ReadFile(tPath)
 	if err != nil || len(tBytes) == 0 {
-		client := &http.Client{Timeout: 30 * time.Second}
+		client := tornet.NewHTTPClient(30 * time.Second)
 		candidates := mirror.BuildCandidateList(apiBase, nil)
 		resp, _, err := mirror.GetWithFailover(ctx, client, candidates, "/api/v1/torrents/"+ih+".torrent")
 		if err != nil {

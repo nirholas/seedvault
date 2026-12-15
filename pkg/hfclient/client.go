@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/nirholas/seedvault/pkg/manifest"
+	"github.com/nirholas/seedvault/pkg/tornet"
 	"github.com/nirholas/seedvault/pkg/torrentpack"
 )
 
@@ -34,7 +35,7 @@ func NewClient(token string) *Client {
 		BaseURL: DefaultHFBaseURL,
 		Token:   token,
 		HTTPClient: &http.Client{
-			Transport: &http.Transport{
+			Transport: tornet.Apply(&http.Transport{
 				DialContext: (&net.Dialer{
 					Timeout:   15 * time.Second,
 					KeepAlive: 30 * time.Second,
@@ -44,7 +45,7 @@ func NewClient(token string) *Client {
 				MaxIdleConns:          32,
 				MaxIdleConnsPerHost:   24,
 				IdleConnTimeout:       60 * time.Second,
-			},
+			}),
 			Timeout: 0, // Streaming multi-GB model files must not hit a short global client timeout.
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {
 				if len(via) >= 10 {

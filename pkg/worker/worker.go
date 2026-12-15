@@ -20,6 +20,7 @@ import (
 	"github.com/nirholas/seedvault/pkg/catalog"
 	"github.com/nirholas/seedvault/pkg/dhtkeep"
 	"github.com/nirholas/seedvault/pkg/hfclient"
+	"github.com/nirholas/seedvault/pkg/tornet"
 )
 
 const (
@@ -80,7 +81,7 @@ func New(cfg Config) *Worker {
 	}
 	return &Worker{
 		cfg:        cfg,
-		httpClient: &http.Client{Timeout: 60 * time.Second},
+		httpClient: tornet.NewHTTPClient(60 * time.Second),
 		hf:         hfclient.NewClient(cfg.HFToken),
 	}
 }

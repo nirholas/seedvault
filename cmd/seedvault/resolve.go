@@ -20,6 +20,7 @@ import (
 	"github.com/nirholas/seedvault/pkg/manifest"
 	"github.com/nirholas/seedvault/pkg/mirror"
 	"github.com/nirholas/seedvault/pkg/snapshotcache"
+	"github.com/nirholas/seedvault/pkg/tornet"
 	"github.com/nirholas/seedvault/pkg/torrentpack"
 )
 
@@ -58,7 +59,7 @@ func cmdResolve(args []string) error {
 		if strings.TrimSpace(*subset) != "" {
 			entryPath += "?subset=" + url.QueryEscape(strings.TrimSpace(*subset))
 		}
-		client := &http.Client{Timeout: *timeout}
+		client := tornet.NewHTTPClient(*timeout)
 		if resp, winner, err := mirror.GetWithFailover(rctx, client, candidates, entryPath); err == nil {
 			defer resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
@@ -233,7 +234,7 @@ func cmdDHTBackfill(args []string) error {
 		return nil
 	}
 
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := tornet.NewHTTPClient(30 * time.Second)
 	signed := 0
 	const chunkSize = 100
 	for start := 0; start < len(batch); start += chunkSize {

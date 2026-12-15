@@ -23,6 +23,7 @@ import (
 	"github.com/nirholas/seedvault/pkg/catalog"
 	"github.com/nirholas/seedvault/pkg/fastfetch"
 	"github.com/nirholas/seedvault/pkg/manifest"
+	"github.com/nirholas/seedvault/pkg/tornet"
 	"github.com/nirholas/seedvault/pkg/torrentpack"
 )
 
@@ -85,7 +86,7 @@ func NewServer(catalogAPI, cacheDir string, store *catalog.Store) (*Server, erro
 		CacheDir:    cleanCache,
 		UpstreamHF:  "https://huggingface.co",
 		Concurrency: fastfetch.DefaultConcurrency,
-		HTTPClient:  &http.Client{Timeout: 0, CheckRedirect: fastfetch.SafeCheckRedirect},
+		HTTPClient:  &http.Client{Transport: tornet.NewTransport(), Timeout: 0, CheckRedirect: fastfetch.SafeCheckRedirect},
 		LocalStore:  store,
 	}, nil
 }

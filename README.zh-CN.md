@@ -25,6 +25,8 @@ Seedvault 采用 Apache-2.0 许可证，包含归档协议、命令行工具（C
 - **直接写入 HF 原生缓存，按需下载量化版本：** `seedvault pull --hf-cache` 将通过 SHA-256 校验的权重直接写入 `~/.cache/huggingface/hub`，让 `transformers`、`vllm` 和 `diffusers` 无需代理就能离线加载。用 `--include "*Q4_K_M*.gguf"` 即可从数百 GB 的量化仓库中只下载需要的文件。
 - **无服务器的 BEP-44 签名 DHT 备用通道：** 镜像和做种节点无需持有密钥，即可在 Mainline BitTorrent DHT 上刷新已用 Ed25519 预签名的 BEP-44 可变指针。即使所有域名、镜像和 `.onion` 服务均离线，`seedvault pull` 和 `seedvault resolve --dht` 仍可解析已验证的归档。
 - **零信任安全加固：** 内置 Ed25519 见证者（Witness）公钥固定机制（验证失败即拒绝），支持采用域分离的 v2 证明，拒绝非规范编码和小阶密钥。自动审计 `trust_remote_code`（`.py`）和 Pickle 权重，为白名单内的官方组织显示标识，拒绝仿冒名称，并可用 `--verify-hf` 在线交叉核验。
+- **内置 Tor 支持：** 设置 `SEEDVAULT_TOR=onion|all` 后，客户端的所有请求都经 Tor 发出，域名交由 Tor 远程解析（`all` 模式下会禁用 BitTorrent 和 DHT，避免泄露真实 IP）。`seedvault-api --tor-hidden-service` 可将任意网关发布为地址固定的 `.onion` 镜像，必要时自动启动 `tor`。详见 [docs/tor.md](docs/tor.md)。
+- **与存储绑定的工作量证明：** 每次哈希尝试都要读取归档中随机的一个 16 KiB 数据块，并依据见证者签名的 BEP-52 Merkle 根进行证明。挖矿算力取决于本地保存了多少模型，做种节点越少的归档权重越高。做种节点可以直接用已保存的数据挖矿。详见 [docs/proof-of-work.md](docs/proof-of-work.md)。
 - **可完整复刻的多镜像网络：** 支持在你配置的任意 HTTPS 与 Tor `.onion` 镜像之间自动故障切换（`SEEDVAULT_EXTRA_MIRRORS`），使用公共 BEP-15 UDP Tracker，以及采用 gzip 压缩和 ETag 缓存的[目录快照](https://seedvault.example/api/v1/snapshot/catalog.jsonl)。
 
 ---
@@ -164,6 +166,21 @@ docker run -d --name seedvault-seeder --restart unless-stopped \
 
 ---
 
+## 工作量证明：用你保存的归档挖矿
+
+Seedvault 的工作量证明与存储绑定。每次尝试都要对当前周期归档中伪随机选出的一个 16 KiB 数据块做哈希，没有这个数据块的矿工无法完成这次尝试。因此，挖矿算力取决于你在本地磁盘上保存了多少归档。每个解都附带该数据块及其 BEP-52 Merkle 路径，并以见证者已签名的 `pieces_root` 验证，任何人都可以审计账本。每个周期的种子都由上一周期的解推导而来，无法提前计算。
+
+```bash
+seedvault mine --data-dir /path/to/archives --threads 4   # 命令行矿工（密钥位于 ~/.seedvault/miner.key）
+seedvault mine status                                     # 当前周期、难度和排名靠前的矿工
+docker run ... -e ENABLE_MINING=true ghcr.io/nirholas/seedvault-seeder:latest   # 用做种节点已保存的数据挖矿
+seedvault-api --pow                                       # 协调挖矿周期并维护账本
+```
+
+第 1 版在公开账本中记录工作量，并为每个周期的解生成 Merkle 根，供今后任意链上的支付合约使用；本版本不发行代币。协议规范见 [spec/PROOF_OF_WORK.md](spec/PROOF_OF_WORK.md)，运维与挖矿指南见 [docs/proof-of-work.md](docs/proof-of-work.md)。
+
+---
+
 ## 不占磁盘的流式索引与见证工作进程
 
 直接从 Hugging Face 生成符合规范的 `.torrent` 和 SHA-256 清单，内存占用固定在约 64 MB，不写入磁盘：
@@ -210,6 +227,7 @@ seedvault worker --api https://your-gateway.example --sign-key witness.key --wit
 Seedvault CLI 与做种节点会在网关不可用时，自动在所有已配置的镜像之间切换。项目没有固定的镜像列表：可通过 `SEEDVAULT_EXTRA_MIRRORS=https://mirror-a.example,http://<56位>.onion` 添加 HTTPS 或 Tor v3 `.onion` 镜像。
 
 - **主站：** `https://seedvault.example`（项目域名上线前的占位地址）
+- **Tor：** 运行 `seedvault-api --tor-hidden-service`（Docker 中设置 `SEEDVAULT_TOR_HIDDEN_SERVICE=true`，镜像已内置 `tor`），即可把任意网关发布为 onion 镜像。`.onion` 地址由 `<data-dir>/tor/` 中的密钥生成，重启后保持不变。客户端会通过本地 Tor SOCKS 代理自动访问 `.onion` 镜像；设置 `SEEDVAULT_TOR=all` 后所有请求都经 Tor 发出。详见 [docs/tor.md](docs/tor.md)。
 - **Tracker：** 公共 BEP-15 UDP Tracker，以及 Mainline DHT 与 PEX
 
 ### 一条命令启动独立镜像（Docker）
@@ -298,6 +316,8 @@ seedvault-seeder --budget 250GB --latency-pad 50ms-200ms   # 或设置环境变�
 | `seedvault worker` | 运行不占磁盘的分布式见证索引工作进程，轮询 `/api/v1/archive/jobs/claim` |
 | `seedvault mirror-sync` | 将 `/api/v1/snapshot/catalog.jsonl` 和已验证的 `.torrent` 文件克隆或同步到本地 |
 | `seedvault keygen` | 生成 Ed25519 见证者密钥对 |
+| `seedvault mine` | 用本地磁盘上的归档进行与存储绑定的工作量证明（`--data-dir`、`--threads`、`--payout`；`mine status`） |
+| `seedvault tor` | 查看 Tor 路由模式并检查代理（`tor status --probe URL`），显示网关的 onion 地址（`tor address`） |
 | `seedvault dht-backfill` | 运维工具，使用本地见证者密钥批量签名并上传预签名的 BEP-44 DHT 信封 |
 | `seedvault update` | 检查更新，校验 GitHub Releases 文件的 SHA-256 后以原子方式自升级 |
 
@@ -309,7 +329,7 @@ seedvault-seeder --budget 250GB --latency-pad 50ms-200ms   # 或设置环境变�
 
 | 接口 | 说明 |
 | :--- | :--- |
-| `GET /healthz` | 服务版本、只读镜像标志及发布认证状态 |
+| `GET /healthz` | 服务版本、只读镜像标志、发布认证状态，启用 onion 服务时还包括 `onion_url` |
 | `GET /api/v1/stats` | 实时目录统计、已验证字节数、Tier-0 覆盖率、活跃做种节点数及节点群中的做种和下载节点数 |
 | `GET /api/v1/metrics` | Prometheus 文本格式的指标，供监控系统和 Grafana 使用 |
 | `GET /api/v1/repos` | 服务端搜索、多维筛选（`type`、`format`、`tier`、`health`、`org`、`license`、`tag`、`min_bytes`、`max_bytes`、`verified`、`official`、`slim`）和分页 |
@@ -320,6 +340,10 @@ seedvault-seeder --budget 250GB --latency-pad 50ms-200ms   # 或设置环境变�
 | `GET /api/v1/mirrors` | 官方公网及 Tor v3 `.onion` 备用镜像列表 |
 | `GET /api/v1/witnesses` | 活跃且已验证的 Ed25519 见证者及证明数量 |
 | `GET / POST /api/v1/archive/jobs` | 查看或提交公开 Hugging Face 仓库，排队进行不占磁盘的见证索引（含仿冒名称防护） |
+| `GET /api/v1/pow/challenge` | 当前工作量证明周期：种子、难度目标、抽样归档集合（需启用 `--pow`） |
+| `POST /api/v1/pow/solutions` | 提交工作量证明解（验证通过后记入账本） |
+| `GET /api/v1/pow/ledger` | 按已记入工作量排序的矿工列表及最近的周期 |
+| `GET /api/v1/pow/epochs/{n}` | 单个周期及其全部已接受的解，供独立审计 |
 | `POST /api/v1/dht/records` | 经身份验证的运维接口，用于单个或批量上传预签名的 BEP-44 DHT 信封 |
 
 ---
@@ -328,8 +352,8 @@ seedvault-seeder --budget 250GB --latency-pad 50ms-200ms   # 或设置环境变�
 
 ```text
 seedvault/
-├── spec/                  # 规范化打包规范 v1+v2、清单 JSON Schema、Tier-0 诺亚方舟目标清单
-├── docs/                  # 可通过 Git 审查的贡献者与运维人员部署文档（node-setup.md）
+├── spec/                  # 规范化打包规范 v1+v2、工作量证明规范、清单 JSON Schema、Tier-0 目标清单
+├── docs/                  # 运维文档（node-setup.md、tor.md、proof-of-work.md）
 ├── pkg/
 │   ├── bencode/           # 确定性 Bencode 编解码器，限制深度和内存占用
 │   ├── torrentpack/       # 流式 O(numPieces) BEP-52 SHA-256 Merkle 树、混合 v1+v2 及 BEP-47 填充
@@ -341,6 +365,8 @@ seedvault/
 │   ├── fastfetch/         # 并行多区间 HTTP/WebSeed 下载器，强制校验 SHA-256
 │   ├── p2p/               # 纯 Go BitTorrent/DHT/WebSeed 引擎（切片做种、--include 筛选、上传限速、RTT 附加延迟）
 │   ├── mirror/            # 多镜像 HTTPS 故障切换客户端，默认使用官方网关
+│   ├── tornet/            # 所有 HTTP 客户端共用的 Tor 路由策略、SOCKS5、控制端口及受监管的 onion 服务
+│   ├── pow/               # 与存储绑定的工作量证明：协议、BEP-52 证明、矿工程序、周期账本
 │   ├── updater/           # 缓存 24 小时的版本检查及经 SHA-256 校验的二进制文件原子自更新
 │   ├── catalog/           # 持久化目录、完整归档与切片的节点群健康状况、任务队列、gzip 压缩的 JSONL 快照
 │   ├── hfproxy/           # 可直接接入的 HF_ENDPOINT 本地 HTTP 代理
