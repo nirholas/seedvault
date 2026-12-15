@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -40,7 +41,8 @@ func registerPoWRoutes(mux *http.ServeMux, store *catalog.Store, cfg apiConfig) 
 				writeError(w, http.StatusServiceUnavailable, err.Error())
 				return
 			}
-			writeError(w, http.StatusInternalServerError, err.Error())
+			log.Printf("[seedvault-api] pow challenge: %v", err)
+			writeError(w, http.StatusInternalServerError, "could not build a challenge")
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")

@@ -4,7 +4,16 @@ All notable releases of **Seedvault**.
 
 ---
 
-## [v0.1.1] — MCP server, signed releases and security hardening
+## [Unreleased]
+
+### Added
+- **Tor, end to end** ([docs/tor.md](docs/tor.md)). One routing policy for every HTTP client: `SEEDVAULT_TOR=onion` (default: `.onion` hosts via Tor), `all` (everything via Tor, no clearnet fallback; BitTorrent/DHT refused unless `SEEDVAULT_TOR_ALLOW_P2P=true`) or `off`. An unknown value fails closed to `all`. Host names go to Tor unresolved. `seedvault-api --tor-hidden-service` publishes the gateway as a v3 onion service with a persistent key and a stable address. `seedvault tor status`.
+- **Storage-bound proof of work.** Each hash attempt must read a pseudo-random 16 KiB block of the epoch's archives, so mining power grows with how much of the archive a miner keeps on disk. Proofs are BEP-52 Merkle proofs checked against the witness-signed pieces roots. `seedvault-api --pow` serves `/api/v1/pow/{challenge,solutions,ledger,epochs/N}`; `seedvault mine [status]`; `seedvault-seeder` mines with what it already seeds when `ENABLE_MINING=true`. Each epoch ends in a Merkle root of accepted solutions, the commitment a future payout would settle against. There is no token or contract yet.
+
+### Fixed
+- `pkg/torrentpack` hash-cache tests pinned the torrent creation date, so packs made in different seconds compare equal (the occasional "torrent bytes differ").
+
+ — MCP server, signed releases and security hardening
 
 The first release with prebuilt binaries.
 
